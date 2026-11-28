@@ -44,7 +44,6 @@ class _FacultyProfileState extends State<FacultyProfile> {
   bool _dailyLoading = false;
 
   String _activeSection = '';
-  String _selectedAdminBatch = 'Regular Batch';
   String _myFilter = 'All';
   String _allFilter = 'All';
   String _dailyFilter = 'All';
@@ -380,7 +379,7 @@ class _FacultyProfileState extends State<FacultyProfile> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      drawer: _showRegularBatchTools ? _buildRegularBatchDrawer() : null,
+      drawer: _buildRegularBatchDrawer(),
       appBar: AppBar(
         backgroundColor: AppColors.surface,
         foregroundColor: AppColors.primary,
@@ -477,23 +476,18 @@ class _FacultyProfileState extends State<FacultyProfile> {
               ],
             ),
             const SizedBox(height: 24),
-            if (_canAccessTestBatch) ...[
-              _buildAdminBatchToggle(),
-              const SizedBox(height: 20),
-            ],
-            if (!_canAccessTestBatch || _selectedAdminBatch == 'Regular Batch') ...[
-              const Text(
-                'Regular Batch Features',
-                style: TextStyle(
-                  color: AppColors.primary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
+            const Text(
+              'Regular Batch Features',
+              style: TextStyle(
+                color: AppColors.primary,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
               ),
-              const SizedBox(height: 12),
-              _buildRegularBatchTools(),
-            ],
-            if (_canAccessTestBatch && _selectedAdminBatch == 'Test Batch') ...[
+            ),
+            const SizedBox(height: 12),
+            _buildRegularBatchTools(),
+            if (_canAccessTestBatch) ...[
+              const SizedBox(height: 24),
               const Text(
                 'Test Batch Features',
                 style: TextStyle(
@@ -511,8 +505,6 @@ class _FacultyProfileState extends State<FacultyProfile> {
     );
   }
 
-  bool get _showRegularBatchTools =>
-      !_canAccessTestBatch || _selectedAdminBatch == 'Regular Batch';
 
   Widget _buildRegularBatchDrawer() {
     return Drawer(
@@ -538,7 +530,7 @@ class _FacultyProfileState extends State<FacultyProfile> {
                   ),
                   SizedBox(height: 4),
                   Text(
-                    'Regular Batch',
+                    'Faculty & Admin Tools',
                     style: TextStyle(color: Colors.white70),
                   ),
                 ],
@@ -579,51 +571,6 @@ class _FacultyProfileState extends State<FacultyProfile> {
                 },
               ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAdminBatchToggle() {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.primary,
-        borderRadius: BorderRadius.circular(40),
-      ),
-      child: Row(
-        children: [
-          _batchToggleOption('Regular Batch'),
-          _batchToggleOption('Test Batch'),
-        ],
-      ),
-    );
-  }
-
-  Widget _batchToggleOption(String label) {
-    final selected = _selectedAdminBatch == label;
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(36),
-        onTap: () => setState(() {
-          _selectedAdminBatch = label;
-          _activeSection = '';
-        }),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),
-          decoration: BoxDecoration(
-            color: selected ? Colors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(36),
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: selected ? AppColors.primary : Colors.white,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
         ),
       ),
     );
