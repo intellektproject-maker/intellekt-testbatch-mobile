@@ -22,19 +22,7 @@ class FacultyRepository {
 
       return FacultyModel.fromJson(data);
     } on DioException catch (e) {
-      // During mobile UI development, older/development backends may not
-      // contain the faculty record yet. Use the repository's existing dummy
-      // record for known faculty IDs so the profile screen remains usable.
-      if (e.response?.statusCode == 404) {
-        final fallback = FacultyModel.dummyFacultyList.where(
-          (faculty) => faculty.facultyId.trim().toUpperCase() == normalizedId,
-        );
-
-        if (fallback.isNotEmpty) {
-          return fallback.first;
-        }
-      }
-
+      // Profile details must come from the connected backend/database.
       final data = e.response?.data;
       final message = data is Map<String, dynamic>
           ? data['error']?.toString()
