@@ -105,7 +105,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     const IntellektWordmark(fontSize: 39),
                     const SizedBox(height: 14),
                     const Text(
-                      'Student / Faculty Login',
+                      'Test Batch Portal',
                       style: TextStyle(
                         color: Colors.grey,
                         fontSize: 15,
