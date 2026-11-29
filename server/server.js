@@ -483,7 +483,7 @@ app.get('/test-batch/student/:rollNo', async (req, res) => {
 			 JOIN public.test_registrations r
 			   ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(a.roll_no))
 			  AND r.writing_date::date = a.attendance_date::date
-			  AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(COALESCE(r.test_code, '')))
+			  AND r.subject_id = a.subject_id
 			 LEFT JOIN public.subjects sub ON sub.subject_id = a.subject_id
 			 WHERE UPPER(TRIM(a.roll_no)) = $1
 			 ORDER BY a.attendance_date DESC`,
