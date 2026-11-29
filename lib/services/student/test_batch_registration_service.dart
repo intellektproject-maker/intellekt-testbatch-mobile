@@ -23,6 +23,9 @@ class TestBatchRegistrationService {
           'application_open_date': test['test_date'],
           'application_close_date': test['writing_allowed_till'] ?? test['registration_end_date'],
           'is_registered': test['is_registered'] == true,
+          'registered_writing_date': test['writing_date'],
+          'registered_slot_start': test['slot_start'],
+          'registered_slot_end': test['slot_end'],
         };
       }).toList();
     } on DioException catch (e) {
@@ -39,7 +42,7 @@ class TestBatchRegistrationService {
   }) async {
     try {
       final response = await _dio.post(
-        '/register-test-slot',
+        '/test-batch/register-test-slot',
         data: {
           'roll_no': rollNo.trim().toUpperCase(),
           'test_code': testCode.trim().toUpperCase(),
