@@ -8,21 +8,23 @@ class TestBatchRegistrationService {
   static Future<List<Map<String, dynamic>>> getTests(String rollNo) async {
     try {
       final response = await _dio.get(
-        '/test-batch/student-tests/${Uri.encodeComponent(rollNo.trim().toUpperCase())}',
+        '/test-schedule/${Uri.encodeComponent(rollNo.trim().toUpperCase())}',
       );
 
       final data = response.data;
-      if (data is! Map) {
-        throw Exception('Invalid Test Batch test schedule response.');
+      if (data is! List) {
+        throw Exception('Invalid test schedule response.');
       }
 
-      final rawTests = data['tests'];
-      if (rawTests is! List) return [];
-
-      return rawTests
-          .whereType<Map>()
-          .map((item) => Map<String, dynamic>.from(item))
-          .toList();
+      return data.whereType<Map>().map((item) {
+        final test = Map<String, dynamic>.from(item);
+        return {
+          ...test,
+          'application_open_date': test['test_date'],
+          'application_close_date': test['writing_allowed_till'] ?? test['registration_end_date'],
+          'is_registered': test['is_registered'] == true,
+        };
+      }).toList();
     } on DioException catch (e) {
       throw Exception(_message(e, 'Unable to load available Test Batch tests.'));
     }
@@ -37,9 +39,10 @@ class TestBatchRegistrationService {
   }) async {
     try {
       final response = await _dio.post(
-        '/test-batch/tests/${Uri.encodeComponent(testCode.trim().toUpperCase())}/register',
+        '/register-test-slot',
         data: {
           'roll_no': rollNo.trim().toUpperCase(),
+          'test_code': testCode.trim().toUpperCase(),
           'writing_date': writingDate,
           'slot_start': slotStart,
           'slot_end': slotEnd,
