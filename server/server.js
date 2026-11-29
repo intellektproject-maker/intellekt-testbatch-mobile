@@ -555,6 +555,163 @@ app.get('/test-batch/attendance/:rollNo', async (req, res) => {
 });
 
 /* =========================================================
+	TEST BATCH REGISTRATION (IA STUDENTS)
+	Uses the existing tests and test_registrations tables.
+========================================================= */
+app.post('/test-batch/register-test-slot', async (req, res) => {
+	const client = await pool.connect();
+	try {
+		const rollNo = String(req.body?.roll_no || '').toUpperCase().trim();
+		const testCode = String(req.body?.test_code || '').toUpperCase().trim();
+		const writingDate = String(req.body?.writing_date || '').trim();
+		const slotStart = String(req.body?.slot_start || '').slice(0, 5);
+		const slotEnd = String(req.body?.slot_end || '').slice(0, 5);
+
+		if (!/^IA[0-9]{3,}$/.test(rollNo) || !testCode || !writingDate || !slotStart || !slotEnd) {
+			return res.status(400).json({ error: 'Student ID, test code, writing date and slot are required' });
+		}
+
+		const date = new Date(writingDate + 'T00:00:00Z');
+		if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== writingDate) {
+			return res.status(400).json({ error: 'Invalid writing date' });
+		}
+		const today = new Date();
+		today.setUTCHours(0, 0, 0, 0);
+		const minimumDate = new Date(today);
+		minimumDate.setUTCDate(minimumDate.getUTCDate() + 3);
+		if (date < minimumDate) {
+			return res.status(400).json({ error: 'Please choose a writing date at least 3 days from today' });
+		}
+
+		await client.query('BEGIN');
+		const testResult = await client.query(
+			`SELECT test_code, subject_id, test_date, total_marks, duration_minutes,
+					class, board, registration_end_date, writing_allowed_till
+			 FROM public.tests
+			 WHERE UPPER(TRIM(test_code)) = $1
+			 LIMIT 1`,
+			[testCode]
+		);
+		if (!testResult.rows.length) {
+			await client.query('ROLLBACK');
+			return res.status(404).json({ error: 'Test not found' });
+		}
+		const test = testResult.rows[0];
+
+		const studentResult = await client.query(
+			`SELECT roll_no, name, class, board
+			 FROM public.students
+			 WHERE UPPER(TRIM(roll_no)) = $1
+			 LIMIT 1`,
+			[rollNo]
+		);
+		if (!studentResult.rows.length) {
+			await client.query('ROLLBACK');
+			return res.status(404).json({ error: 'Student not found' });
+		}
+		const student = studentResult.rows[0];
+
+		if (String(student.class || '').trim() !== String(test.class || '').trim() ||
+			String(student.board || '').trim().toUpperCase() !== String(test.board || '').trim().toUpperCase()) {
+			await client.query('ROLLBACK');
+			return res.status(403).json({ error: 'This test does not match the student class and board' });
+		}
+
+		const subjectResult = await client.query(
+			`SELECT 1 FROM public.student_subjects
+			 WHERE UPPER(TRIM(roll_no)) = $1 AND subject_id = $2 LIMIT 1`,
+			[rollNo, test.subject_id]
+		);
+		if (!subjectResult.rows.length) {
+			await client.query('ROLLBACK');
+			return res.status(403).json({ error: 'You are not enrolled for this test subject' });
+		}
+
+		const registrationEnd = test.registration_end_date ? new Date(test.registration_end_date) : null;
+		if (registrationEnd) {
+			registrationEnd.setUTCHours(0, 0, 0, 0);
+			if (today > registrationEnd) {
+				await client.query('ROLLBACK');
+				return res.status(400).json({ error: 'Registration period has ended for this test' });
+			}
+		}
+		const testDate = test.test_date ? new Date(test.test_date) : null;
+		const allowedTill = test.writing_allowed_till ? new Date(test.writing_allowed_till) : testDate;
+		if (!testDate || !allowedTill || Number.isNaN(testDate.getTime()) || Number.isNaN(allowedTill.getTime()) ||
+			date < new Date(testDate.toISOString().slice(0, 10) + 'T00:00:00Z') ||
+			date > new Date(allowedTill.toISOString().slice(0, 10) + 'T00:00:00Z')) {
+			await client.query('ROLLBACK');
+			return res.status(400).json({ error: 'Selected writing date is outside the allowed test date range' });
+		}
+
+		const duration = Number(test.duration_minutes);
+		const isSunday = date.getUTCDay() === 0;
+		let validSlots = [];
+		if (duration === 90) {
+			validSlots = isSunday
+				? [['07:00', '08:30'], ['08:30', '10:00'], ['10:00', '11:30'], ['11:30', '13:00']]
+				: [['17:30', '19:00'], ['19:00', '20:30']];
+		} else if (duration === 180) {
+			validSlots = isSunday
+				? [['07:00', '10:00'], ['10:00', '13:00']]
+				: [['17:30', '20:30']];
+		}
+		if (!validSlots.some(([start, end]) => start === slotStart && end === slotEnd)) {
+			await client.query('ROLLBACK');
+			return res.status(400).json({ error: 'Selected slot is not valid for this test duration and day' });
+		}
+
+		const duplicateTest = await client.query(
+			`SELECT id FROM public.test_registrations
+			 WHERE UPPER(TRIM(roll_no)) = $1 AND UPPER(TRIM(test_code)) = $2 LIMIT 1`,
+			[rollNo, testCode]
+		);
+		if (duplicateTest.rows.length) {
+			await client.query('ROLLBACK');
+			return res.status(400).json({ error: 'You are already registered for this test' });
+		}
+
+		const sameDate = await client.query(
+			`SELECT slot_start, slot_end FROM public.test_registrations
+			 WHERE UPPER(TRIM(roll_no)) = $1 AND writing_date::date = $2::date
+			   AND slot_start IS NOT NULL AND slot_end IS NOT NULL`,
+			[rollNo, writingDate]
+		);
+		const toMinutes = (value) => {
+			const parts = String(value).slice(0, 5).split(':').map(Number);
+			return parts[0] * 60 + parts[1];
+		};
+		const startMinute = toMinutes(slotStart);
+		const endMinute = toMinutes(slotEnd);
+		const overlaps = sameDate.rows.some((row) =>
+			startMinute < toMinutes(row.slot_end) && endMinute > toMinutes(row.slot_start)
+		);
+		if (overlaps) {
+			await client.query('ROLLBACK');
+			return res.status(400).json({ error: 'You have already registered for another test in this time slot' });
+		}
+
+		const insertResult = await client.query(
+			`INSERT INTO public.test_registrations (
+				roll_no, student_name, class, board, test_code, subject_id,
+				test_date, writing_date, slot_start, slot_end, duration_minutes
+			 ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+			[student.roll_no, student.name, student.class, student.board, test.test_code,
+			 test.subject_id, test.test_date, writingDate, slotStart, slotEnd, duration]
+		);
+		await client.query('COMMIT');
+		return res.status(201).json({ success: true, message: 'Test registration completed successfully', registration: insertResult.rows[0] });
+	} catch (error) {
+		await client.query('ROLLBACK');
+		console.error('POST /test-batch/register-test-slot error:', error);
+		if (error.code === '23505') return res.status(400).json({ error: 'You are already registered for this test or slot' });
+		return res.status(500).json({ error: 'Failed to register for this test' });
+	} finally {
+		client.release();
+	}
+});
+
+/* =========================================================
 	STUDENT PROFILE
 ========================================================= */
 app.get('/student/:rollNo', async (req, res) => {
