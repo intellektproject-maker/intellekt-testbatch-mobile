@@ -475,17 +475,6 @@ class _FacultyProfileState extends State<FacultyProfile> {
                 ),
               ],
             ),
-            const SizedBox(height: 24),
-            const Text(
-              'Regular Batch Features',
-              style: TextStyle(
-                color: AppColors.primary,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-            const SizedBox(height: 12),
-            _buildRegularBatchTools(),
             if (_canAccessTestBatch) ...[
               const SizedBox(height: 24),
               const Text(
