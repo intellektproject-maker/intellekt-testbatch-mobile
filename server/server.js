@@ -212,7 +212,7 @@ app.post('/login', async (req, res) => {
 
 		if (prefix === 'IA') {
 			const result = await pool.query(
-				`SELECT roll_no, password, must_reset_password FROM students WHERE roll_no = $1`,
+				`SELECT roll_no, password_hash, must_reset_password FROM public.students WHERE roll_no = $1`,
 				[ idUpper ]
 			);
 
@@ -222,7 +222,7 @@ app.post('/login', async (req, res) => {
 
 			const user = result.rows[0];
 
-			if (String(user.password) !== String(password)) {
+			if (String(user.password_hash) !== String(password)) {
 				return res.status(401).json({ error: 'Invalid credentials' });
 			}
 
@@ -251,10 +251,10 @@ app.post('/mobile/login', async (req, res) => {
 
 	try {
 		const result = await pool.query(
-			`SELECT roll_no, password, must_reset_password FROM students WHERE roll_no = $1`,
+			`SELECT roll_no, password_hash, must_reset_password FROM public.students WHERE roll_no = $1`,
 			[ rollNo ]
 		);
-		if (result.rows.length === 0 || String(result.rows[0].password) !== String(password)) {
+		if (result.rows.length === 0 || String(result.rows[0].password_hash) !== String(password)) {
 			return res.status(401).json({ error: 'Invalid student ID or password' });
 		}
 		return res.json({ success: true, role: 'student', id: rollNo, mustResetPassword: result.rows[0].must_reset_password === true });
