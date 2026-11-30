@@ -18,6 +18,8 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
   List<Map<String, dynamic>> _students = [];
   bool _loading = true;
   String? _error;
+  String? _selectedClass;
+  String? _selectedBoard;
 
   @override
   void initState() {
@@ -52,6 +54,10 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
       setState(() {
         _students = rows;
         _loading = false;
+        if (_selectedClass != null &&
+            !_classOptions.contains(_selectedClass)) _selectedClass = null;
+        if (_selectedBoard != null &&
+            !_boardOptions.contains(_selectedBoard)) _selectedBoard = null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -67,8 +73,65 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
     return value.isEmpty || value == 'null' ? 'Not available' : value;
   }
 
+  List<String> get _classOptions => _students
+      .map((s) => (s['class'] ?? '').toString().trim())
+      .where((v) => v.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort((a, b) => a.compareTo(b));
+
+  List<String> get _boardOptions => _students
+      .map((s) => (s['board'] ?? '').toString().trim())
+      .where((v) => v.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
+  List<Map<String, dynamic>> get _filteredStudents => _students.where((student) {
+        final className = (student['class'] ?? '').toString().trim();
+        final board = (student['board'] ?? '').toString().trim();
+        return (_selectedClass == null || className == _selectedClass) &&
+            (_selectedBoard == null || board == _selectedBoard);
+      }).toList();
+
+  Widget _filterDropdown({
+    required String label,
+    required String? value,
+    required List<String> options,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Expanded(
+      child: DropdownButtonFormField<String>(
+        value: value,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          filled: true,
+          fillColor: AppColors.surface,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: BorderSide.none,
+          ),
+        ),
+        items: [
+          DropdownMenuItem<String>(
+            value: null,
+            child: Text('All $label'),
+          ),
+          ...options.map((option) => DropdownMenuItem<String>(
+                value: option,
+                child: Text(option, overflow: TextOverflow.ellipsis),
+              )),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final visibleStudents = _filteredStudents;
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -108,13 +171,44 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                _filterDropdown(
+                  label: 'Class',
+                  value: _selectedClass,
+                  options: _classOptions,
+                  onChanged: (value) => setState(() => _selectedClass = value),
+                ),
+                const SizedBox(width: 10),
+                _filterDropdown(
+                  label: 'Board',
+                  value: _selectedBoard,
+                  options: _boardOptions,
+                  onChanged: (value) => setState(() => _selectedBoard = value),
+                ),
+              ],
+            ),
+          ),
+          if (_selectedClass != null || _selectedBoard != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => setState(() {
+                  _selectedClass = null;
+                  _selectedBoard = null;
+                }),
+                child: const Text('Clear filters'),
+              ),
+            ),
           if (!_loading && _error == null)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '${_students.length} students',
+                  '${visibleStudents.length} students',
                   style: TextStyle(
                     color: AppColors.primary.withValues(alpha: 0.72),
                     fontWeight: FontWeight.w600,
@@ -132,20 +226,20 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
                         message: _error!,
                         onRetry: _load,
                       )
-                    : _students.isEmpty
+                    : visibleStudents.isEmpty
                         ? const _StatusView(
                             icon: Icons.people_outline,
                             title: 'No students found',
-                            message: 'Try another name or roll number.',
+                            message: 'Try another search or change the class/board filters.',
                           )
                         : RefreshIndicator(
                             onRefresh: _load,
                             child: ListView.separated(
                               padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
-                              itemCount: _students.length,
+                              itemCount: visibleStudents.length,
                               separatorBuilder: (_, __) => const SizedBox(height: 10),
                               itemBuilder: (context, index) {
-                                final student = _students[index];
+                                final student = visibleStudents[index];
                                 final subjects = _value(student, 'subjects');
                                 return Card(
                                   elevation: 1,
