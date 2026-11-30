@@ -203,7 +203,6 @@ class _ProfileCard extends StatelessWidget {
               _Detail('Roll No', student['roll_no']),
               _Detail('Class', student['class']),
               _Detail('Board', student['board']),
-              _Detail('Test Series', student['test_series_name']),
             ],
           ),
         ),
