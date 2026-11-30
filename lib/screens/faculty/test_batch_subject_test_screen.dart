@@ -60,8 +60,8 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     super.dispose();
   }
 
-  Future<void> _chooseSubject() async {
-    if (_subjectPrompted) return;
+  Future<void> _chooseSubject({bool force = false}) async {
+    if (_subjectPrompted && !force) return;
     _subjectPrompted = true;
     final selected = await showDialog<String>(
       context: context,
@@ -84,6 +84,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (!mounted) return;
     if (selected != null) {
       setState(() {
+        if (_subject != selected) _dateRange = null;
         _subject = selected;
         _error = null;
       });
@@ -160,7 +161,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
 
   Future<void> _saveTest() async {
     if (_subject == null) {
-      await _chooseSubject();
+      await _chooseSubject(force: true);
       if (_subject == null) return;
     }
     if (!_formKey.currentState!.validate()) return;
@@ -297,7 +298,9 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                         ),
                       ),
                       TextButton(
-                        onPressed: _chooseSubject,
+                        onPressed: _editingCode == null
+                            ? () => _chooseSubject(force: true)
+                            : null,
                         child: Text(_subject ?? 'Choose subject'),
                       ),
                     ],
