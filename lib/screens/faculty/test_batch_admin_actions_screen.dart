@@ -5,6 +5,7 @@ import '../../core/api/api_client.dart';
 import '../../core/constants/colors.dart';
 import '../../widgets/academic_year_range_filter.dart';
 import '../../widgets/marks_entry_input_formatter.dart';
+import 'test_batch_subject_test_screen.dart';
 
 /// Mobile Test Batch actions for admins IG001 / IG002 and faculty IG003 onward.
 /// All records are loaded from and saved to the dedicated Test Batch API.
@@ -97,7 +98,7 @@ class _TestBatchAdminActionsScreenState extends State<TestBatchAdminActionsScree
       ),
       body: widget.standaloneFeature
           ? [
-              _PostTestTab(api: _api, adminId: widget.adminId),
+              TestBatchSubjectTestScreen(api: _api, adminId: widget.adminId),
               _EnterMarksTab(api: _api, adminId: widget.adminId),
               _AttendanceTab(api: _api, adminId: widget.adminId),
             ][widget.initialTabIndex]
@@ -111,170 +112,6 @@ class _TestBatchAdminActionsScreenState extends State<TestBatchAdminActionsScree
             ),
     );
   }
-}
-
-class _PostTestTab extends StatefulWidget {
-  final ApiClient api;
-  final String adminId;
-  const _PostTestTab({required this.api, required this.adminId});
-
-  @override
-  State<_PostTestTab> createState() => _PostTestTabState();
-}
-
-class _PostTestTabState extends State<_PostTestTab> {
-  final _formKey = GlobalKey<FormState>();
-  final _code = TextEditingController();
-  final _subject = TextEditingController();
-  final _marks = TextEditingController();
-  final _duration = TextEditingController(text: '90');
-  final _portion = TextEditingController();
-  final _chapter = TextEditingController();
-  List<Map<String, dynamic>> _series = [];
-  String? _seriesId;
-  DateTime? _openDate, _closeDate, _writingCloseDate;
-  bool _loading = true, _saving = false;
-  String? _error, _message;
-
-  @override
-  void initState() { super.initState(); _loadSeries(); }
-
-  @override
-  void dispose() {
-    for (final c in [_code, _subject, _marks, _duration, _portion, _chapter]) {
-      c.dispose();
-    }
-    super.dispose();
-  }
-
-  String _date(DateTime? value) => value == null ? '' : '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-  String _dateLabel(DateTime? value) => value == null ? 'Choose date' : '${value.day.toString().padLeft(2, '0')}/${value.month.toString().padLeft(2, '0')}/${value.year}';
-
-  Future<void> _loadSeries() async {
-    try {
-      final response = await widget.api.get('/test-batch/series', queryParameters: {'adminId': widget.adminId});
-      final data = response.data;
-      final raw = data is Map ? data['series'] : null;
-      if (mounted) setState(() {
-        _series = raw is List ? raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : [];
-        _seriesId ??= _series.isEmpty ? null : _series.first['id']?.toString();
-        _loading = false;
-      });
-    } catch (e) {
-      if (mounted) setState(() { _error = _messageOfError(e); _loading = false; });
-    }
-  }
-
-  Future<DateTime?> _pick(DateTime? initial, {DateTime? first}) => showDatePicker(
-    context: context,
-    initialDate: initial ?? first ?? DateTime.now(),
-    firstDate: first ?? DateTime(2020),
-    lastDate: DateTime(2100),
-  );
-
-  String? _required(String? value) => value == null || value.trim().isEmpty ? 'Required' : null;
-
-  Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_seriesId == null || _openDate == null || _closeDate == null || _writingCloseDate == null) {
-      setState(() => _error = 'Choose a test series and all three dates.');
-      return;
-    }
-    if (_closeDate!.isBefore(_openDate!) || !_writingCloseDate!.isAfter(_closeDate!)) {
-      setState(() => _error = 'Application close must be on/after open and before Writing Close date.');
-      return;
-    }
-    final marks = int.tryParse(_marks.text.trim());
-    final duration = int.tryParse(_duration.text.trim());
-    if (marks == null || marks <= 0 || duration == null || duration <= 0) {
-      setState(() => _error = 'Total marks and duration must be positive numbers.');
-      return;
-    }
-    setState(() { _saving = true; _error = null; _message = null; });
-    try {
-      final code = _code.text.trim().toUpperCase();
-      final response = await widget.api.post('/test-batch/tests', data: {
-        'adminId': widget.adminId,
-        'test_code': code,
-        'test_series_id': int.parse(_seriesId!),
-        'subject_name': _subject.text.trim(),
-        'duration_minutes': duration,
-        'total_marks': marks,
-        'portion': _portion.text.trim(),
-        'chapter': _chapter.text.trim(),
-        'application_open_date': _date(_openDate),
-        'application_close_date': _date(_closeDate),
-        'writing_close_date': _date(_writingCloseDate),
-        'status': 'Scheduled',
-      });
-      if (!mounted) return;
-      setState(() => _message = (response.data is Map ? response.data['message'] : null)?.toString() ?? 'Test posted successfully.');
-      _formKey.currentState!.reset();
-      _code.clear(); _subject.clear(); _marks.clear(); _portion.clear(); _chapter.clear();
-      setState(() { _openDate = null; _closeDate = null; _writingCloseDate = null; _duration.text = '90'; });
-    } catch (e) {
-      if (mounted) setState(() => _error = _messageOfError(e));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(16),
-    children: [
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Form(
-        key: _formKey,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Post a Test Batch test', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.primary)),
-          const SizedBox(height: 12),
-          if (_loading) const LinearProgressIndicator(),
-          DropdownButtonFormField<String>(
-            value: _seriesId,
-            decoration: const InputDecoration(labelText: 'Test Series', border: OutlineInputBorder()),
-            items: _series.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text(s['name']?.toString() ?? 'Series'))).toList(),
-            onChanged: (v) => setState(() => _seriesId = v),
-            validator: (v) => v == null ? 'Select a test series' : null,
-          ),
-          const SizedBox(height: 10),
-          TextFormField(controller: _code, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Unique test code', border: OutlineInputBorder()), validator: _required, onChanged: (v) {
-            final m = RegExp(r'^([SCI])(\d{2})([MP])(106|140|\d{2})(?!\d)').firstMatch(v.trim().toUpperCase());
-            if (m != null) {
-              _subject.text = m.group(3) == 'M' ? 'Mathematics' : 'Physics';
-              _marks.text = m.group(4)!;
-              _duration.text = [35, 40, 50].contains(int.tryParse(m.group(4)!)) ? '90' : '180';
-            }
-          }),
-          const SizedBox(height: 10),
-          TextFormField(controller: _subject, decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()), validator: _required),
-          const SizedBox(height: 10),
-          Row(children: [
-            Expanded(child: TextFormField(controller: _marks, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Total marks', border: OutlineInputBorder()), validator: _required)),
-            const SizedBox(width: 10),
-            Expanded(child: TextFormField(controller: _duration, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Duration (minutes)', border: OutlineInputBorder()), validator: _required)),
-          ]),
-          const SizedBox(height: 10),
-          _dateButton('Apply for Test - Open Date', _openDate, () async { final d = await _pick(_openDate); if (d != null) setState(() => _openDate = d); }),
-          _dateButton('Apply for Test - Close Date', _closeDate, () async { final d = await _pick(_closeDate); if (d != null) setState(() => _closeDate = d); }),
-          _dateButton('Writing Close date', _writingCloseDate, () async { final d = await _pick(_writingCloseDate); if (d != null) setState(() => _writingCloseDate = d); }),
-          const SizedBox(height: 8),
-          const SizedBox(height: 10),
-          TextFormField(controller: _portion, decoration: const InputDecoration(labelText: 'Portion', border: OutlineInputBorder())),
-          const SizedBox(height: 10),
-          TextFormField(controller: _chapter, decoration: const InputDecoration(labelText: 'Chapter (optional)', border: OutlineInputBorder())),
-          if (_error != null) _notice(_error!, true),
-          if (_message != null) _notice(_message!, false),
-          const SizedBox(height: 12),
-          FilledButton.icon(onPressed: _saving || _loading ? null : _save, icon: _saving ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.publish_outlined), label: Text(_saving ? 'Posting...' : 'Post Test')),
-        ]),
-      ))),
-    ],
-  );
-
-  Widget _dateButton(String label, DateTime? date, VoidCallback onTap) => Padding(
-    padding: const EdgeInsets.only(bottom: 8),
-    child: OutlinedButton.icon(onPressed: onTap, icon: const Icon(Icons.calendar_month_outlined), label: Align(alignment: Alignment.centerLeft, child: Text('$label: ${_dateLabel(date)}'))),
-  );
 }
 
 class _EnterMarksTab extends StatefulWidget {
