@@ -20,6 +20,7 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
   String? _error;
   String? _selectedClass;
   String? _selectedBoard;
+  String? _selectedSubject;
 
   @override
   void initState() {
@@ -58,6 +59,8 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
             !_classOptions.contains(_selectedClass)) _selectedClass = null;
         if (_selectedBoard != null &&
             !_boardOptions.contains(_selectedBoard)) _selectedBoard = null;
+        if (_selectedSubject != null &&
+            !_subjectOptions.contains(_selectedSubject)) _selectedSubject = null;
       });
     } catch (error) {
       if (!mounted) return;
@@ -87,11 +90,28 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
       .toList()
     ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
 
+  List<String> _subjectsFor(Map<String, dynamic> student) =>
+      (student['subjects'] ?? '')
+          .toString()
+          .split(',')
+          .map((value) => value.trim())
+          .where((value) => value.isNotEmpty && value.toLowerCase() != 'not available')
+          .toList();
+
+  List<String> get _subjectOptions => _students
+      .expand(_subjectsFor)
+      .toSet()
+      .toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+
   List<Map<String, dynamic>> get _filteredStudents => _students.where((student) {
         final className = (student['class'] ?? '').toString().trim();
         final board = (student['board'] ?? '').toString().trim();
+        final subjects = _subjectsFor(student);
         return (_selectedClass == null || className == _selectedClass) &&
-            (_selectedBoard == null || board == _selectedBoard);
+            (_selectedBoard == null || board == _selectedBoard) &&
+            (_selectedSubject == null || subjects.any((subject) =>
+                subject.toLowerCase() == _selectedSubject!.toLowerCase()));
       }).toList();
 
   Widget _filterDropdown({
@@ -191,13 +211,25 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
               ],
             ),
           ),
-          if (_selectedClass != null || _selectedBoard != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: _filterDropdown(
+              label: 'Subject',
+              value: _selectedSubject,
+              options: _subjectOptions,
+              onChanged: (value) => setState(() => _selectedSubject = value),
+            ),
+          ),
+          if (_selectedClass != null ||
+              _selectedBoard != null ||
+              _selectedSubject != null)
             Align(
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: () => setState(() {
                   _selectedClass = null;
                   _selectedBoard = null;
+                  _selectedSubject = null;
                 }),
                 child: const Text('Clear filters'),
               ),
