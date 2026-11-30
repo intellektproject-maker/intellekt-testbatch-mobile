@@ -105,7 +105,7 @@ class _TestBatchAdminActionsScreenState extends State<TestBatchAdminActionsScree
           : TabBarView(
               controller: _tabs,
               children: [
-                _PostTestTab(api: _api, adminId: widget.adminId),
+                TestBatchSubjectTestScreen(api: _api, adminId: widget.adminId),
                 _EnterMarksTab(api: _api, adminId: widget.adminId),
                 _AttendanceTab(api: _api, adminId: widget.adminId),
               ],
