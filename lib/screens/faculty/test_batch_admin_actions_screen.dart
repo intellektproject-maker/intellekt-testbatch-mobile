@@ -11,10 +11,12 @@ import '../../widgets/marks_entry_input_formatter.dart';
 class TestBatchAdminActionsScreen extends StatefulWidget {
   final String adminId;
   final int initialTabIndex;
+  final bool standaloneFeature;
   const TestBatchAdminActionsScreen({
     super.key,
     required this.adminId,
     this.initialTabIndex = 0,
+    this.standaloneFeature = false,
   });
 
   @override
@@ -68,35 +70,45 @@ class _TestBatchAdminActionsScreenState extends State<TestBatchAdminActionsScree
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Test Batch Administration'),
+        title: Text(widget.standaloneFeature
+            ? const ['Post Test', 'Enter Marks', 'Attendance'][widget.initialTabIndex]
+            : 'Test Batch Administration'),
         foregroundColor: AppColors.primary,
         backgroundColor: AppColors.surface,
-        bottom: TabBar(
-          controller: _tabs,
-          isScrollable: false,
-          labelColor: AppColors.primary,
-          unselectedLabelColor: AppColors.textSecondary,
-          indicatorColor: AppColors.primary,
-          indicatorSize: TabBarIndicatorSize.tab,
-          indicatorWeight: 3,
-          dividerColor: Colors.transparent,
-          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
-          unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
-          tabs: [
-            const Tab(icon: Icon(Icons.post_add_outlined), text: 'Post Test'),
-            const Tab(icon: Icon(Icons.edit_note_outlined), text: 'Enter Marks'),
-            const Tab(icon: Icon(Icons.fact_check_outlined), text: 'Attendance'),
-          ],
-        ),
+        bottom: widget.standaloneFeature
+            ? null
+            : TabBar(
+                controller: _tabs,
+                isScrollable: false,
+                labelColor: AppColors.primary,
+                unselectedLabelColor: AppColors.textSecondary,
+                indicatorColor: AppColors.primary,
+                indicatorSize: TabBarIndicatorSize.tab,
+                indicatorWeight: 3,
+                dividerColor: Colors.transparent,
+                labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+                unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w500),
+                tabs: [
+                  const Tab(icon: Icon(Icons.post_add_outlined), text: 'Post Test'),
+                  const Tab(icon: Icon(Icons.edit_note_outlined), text: 'Enter Marks'),
+                  const Tab(icon: Icon(Icons.fact_check_outlined), text: 'Attendance'),
+                ],
+              ),
       ),
-      body: TabBarView(
-        controller: _tabs,
-        children: [
-          _PostTestTab(api: _api, adminId: widget.adminId),
-          _EnterMarksTab(api: _api, adminId: widget.adminId),
-          _AttendanceTab(api: _api, adminId: widget.adminId),
-        ],
-      ),
+      body: widget.standaloneFeature
+          ? [
+              _PostTestTab(api: _api, adminId: widget.adminId),
+              _EnterMarksTab(api: _api, adminId: widget.adminId),
+              _AttendanceTab(api: _api, adminId: widget.adminId),
+            ][widget.initialTabIndex]
+          : TabBarView(
+              controller: _tabs,
+              children: [
+                _PostTestTab(api: _api, adminId: widget.adminId),
+                _EnterMarksTab(api: _api, adminId: widget.adminId),
+                _AttendanceTab(api: _api, adminId: widget.adminId),
+              ],
+            ),
     );
   }
 }
