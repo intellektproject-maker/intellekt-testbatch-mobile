@@ -2986,7 +2986,38 @@ app.delete('/faculty/:faculty_id', async (req, res) => {
 app.get('/test-batch/students-view', async (req, res) => {
   const search = String(req.query.search || '').trim();
   const values = [];
-  let where = "WHERE UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+
+  let where = "WHERE UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+$'";
+  if (search) {
+    values.push(`%${search}%`);
+    where += ` AND (s.roll_no ILIKE $1 OR s.name ILIKE $1)`;
+  }
+
+  try {
+    const result = await pool.query(
+      `SELECT
+         s.roll_no,
+         s.name,
+         s.class,
+         s.board,
+         COALESCE((
+           SELECT STRING_AGG(DISTINCT TRIM(sub.subject_name), ', ' ORDER BY TRIM(sub.subject_name))
+           FROM public.student_subjects ss
+           JOIN public.subjects sub ON sub.subject_id = ss.subject_id
+           WHERE UPPER(TRIM(ss.roll_no)) = UPPER(TRIM(s.roll_no))
+         ), '') AS subjects
+       FROM public.students s
+       ${where}
+       ORDER BY s.roll_no ASC`,
+      values
+    );
+    return res.json({ students: result.rows });
+  } catch (error) {
+    console.error('GET /test-batch/students-view error:', error);
+    return res.status(500).json({ error: 'Failed to fetch IA students' });
+  }
+});
+
+app.get('/students', async (req, res) => {
   const { class: className, board, subject_id } = req.query;
 
   try {
