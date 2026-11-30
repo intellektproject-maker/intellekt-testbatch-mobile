@@ -8,28 +8,26 @@ class TestBatchRegistrationService {
   static Future<List<Map<String, dynamic>>> getTests(String rollNo) async {
     try {
       final response = await _dio.get(
-        '/test-schedule/${Uri.encodeComponent(rollNo.trim().toUpperCase())}',
+        '/test-batch/subject-tests/student/${Uri.encodeComponent(rollNo.trim().toUpperCase())}',
       );
-
       final data = response.data;
-      if (data is! List) {
-        throw Exception('Invalid test schedule response.');
-      }
-
-      return data.whereType<Map>().map((item) {
+      final raw = data is Map ? data['tests'] : data;
+      if (raw is! List) throw Exception('Invalid subject test schedule response.');
+      return raw.whereType<Map>().map((item) {
         final test = Map<String, dynamic>.from(item);
         return {
           ...test,
-          'application_open_date': test['test_date'],
-          'application_close_date': test['writing_allowed_till'] ?? test['registration_end_date'],
+          'new_rule': true,
+          'application_open_date': test['test_date_from'],
+          'application_close_date': test['test_date_to'],
           'is_registered': test['is_registered'] == true,
-          'registered_writing_date': test['writing_date'],
-          'registered_slot_start': test['slot_start'],
-          'registered_slot_end': test['slot_end'],
+          'registered_writing_date': test['registered_test_date'],
+          'registered_slot_start': null,
+          'registered_slot_end': null,
         };
       }).toList();
     } on DioException catch (e) {
-      throw Exception(_message(e, 'Unable to load available Test Batch tests.'));
+      throw Exception(_message(e, 'Unable to load available subject-based tests.'));
     }
   }
 
@@ -57,6 +55,26 @@ class TestBatchRegistrationService {
       }
 
       throw Exception('Invalid registration response.');
+    } on DioException catch (e) {
+      throw Exception(_message(e, 'Unable to register for this test.'));
+    }
+  }
+
+  static Future<Map<String, dynamic>> registerSubjectTest({
+    required String rollNo,
+    required String testCode,
+    required String testDate,
+  }) async {
+    try {
+      final response = await _dio.post(
+        '/test-batch/subject-tests/${Uri.encodeComponent(testCode.trim().toUpperCase())}/register',
+        data: {
+          'roll_no': rollNo.trim().toUpperCase(),
+          'test_date': testDate,
+        },
+      );
+      if (response.data is Map) return Map<String, dynamic>.from(response.data);
+      throw Exception('Invalid subject test registration response.');
     } on DioException catch (e) {
       throw Exception(_message(e, 'Unable to register for this test.'));
     }
