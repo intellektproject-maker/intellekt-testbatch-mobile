@@ -685,10 +685,11 @@ class _FacultyProfileState extends State<FacultyProfile> {
   }
 
   Widget _buildTestBatchTools() {
-    Widget actionCard({
+    Widget featureCard({
       required IconData icon,
       required String title,
       required String subtitle,
+      required int tabIndex,
     }) {
       return _TeachingToolCard(
         icon: icon,
@@ -698,7 +699,8 @@ class _FacultyProfileState extends State<FacultyProfile> {
           MaterialPageRoute(
             builder: (_) => TestBatchAdminActionsScreen(
               adminId: _id,
-              initialTabIndex: 0,
+              initialTabIndex: tabIndex,
+              standaloneFeature: true,
             ),
           ),
         ),
@@ -740,10 +742,34 @@ class _FacultyProfileState extends State<FacultyProfile> {
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: actionCard(
-                icon: Icons.dashboard_customize_outlined,
-                title: 'Test & Class Management',
-                subtitle: 'Post tests, enter marks and manage attendance',
+              child: featureCard(
+                icon: Icons.post_add_outlined,
+                title: 'Post Test',
+                subtitle: 'Create and schedule a test',
+                tabIndex: 0,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: featureCard(
+                icon: Icons.edit_note_outlined,
+                title: 'Enter Marks',
+                subtitle: 'Enter and update test marks',
+                tabIndex: 1,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: featureCard(
+                icon: Icons.fact_check_outlined,
+                title: 'Attendance',
+                subtitle: 'View and record test attendance',
+                tabIndex: 2,
               ),
             ),
           ],
@@ -756,7 +782,7 @@ class _FacultyProfileState extends State<FacultyProfile> {
               child: standaloneCard(
                 icon: Icons.people_alt_outlined,
                 title: 'Students',
-                subtitle: 'View and manage Test Batch students',
+                subtitle: 'View IA student details',
                 screen: TestBatchStudentsScreen(adminId: _id),
               ),
             ),
