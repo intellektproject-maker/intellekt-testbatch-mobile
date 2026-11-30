@@ -2982,6 +2982,2016 @@ app.delete('/faculty/:faculty_id', async (req, res) => {
 	}
 });
 
+/* Read-only directory for existing IA students used by the Test Batch mobile screen. */
+app.get('/test-batch/students-view', async (req, res) => {
+  const search = String(req.query.search || '').trim();
+  const values = [];
+  let where = "WHERE UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+
+  const { class: className, board, subject_id } = req.query;
+
+  try {
+    let query = `
+      SELECT DISTINCT
+        s.roll_no,
+        s.name,
+        s.class,
+        s.board,
+        s.phone,
+        s.email,
+        s.school_name,
+        s.academic_year_from,
+        s.academic_year_to,
+        s.password,
+        s.mode_of_education
+      FROM students s
+      INNER JOIN student_subjects ss
+        ON UPPER(TRIM(ss.roll_no)) = UPPER(TRIM(s.roll_no))
+      WHERE 1=1
+    `;
+
+    const values = [];
+
+    if (className) {
+      values.push(className);
+      query += ` AND TRIM(s.class) = TRIM($${values.length})`;
+    }
+
+    if (board) {
+      values.push(board);
+      query += ` AND UPPER(TRIM(s.board)) = UPPER(TRIM($${values.length}))`;
+    }
+
+    if (subject_id) {
+      values.push(Number(subject_id));
+      query += ` AND ss.subject_id = $${values.length}`;
+    }
+
+    query += ` ORDER BY s.roll_no ASC`;
+
+    const result = await pool.query(query, values);
+    res.json(result.rows);
+  } catch (err) {
+    console.error('GET /students error:', err);
+    res.status(500).json({ error: 'Failed to fetch students' });
+  }
+});
+
+app.get('/students-by-class/:class', async (req, res) => {
+	const studentClass = req.params.class;
+
+	try {
+		const result = await pool.query(
+			`
+		SELECT roll_no, name
+		FROM students
+		WHERE class = $1
+		ORDER BY roll_no ASC
+		`,
+			[ studentClass ]
+		);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /students-by-class/:class error:', err);
+		res.status(500).json({ error: 'Database error' });
+	}
+});
+app.get('/students/last-roll-number', async (req, res) => {
+	try {
+		const result = await pool.query(`
+			SELECT roll_no
+			FROM students
+			WHERE UPPER(TRIM(roll_no)) ~ '^IA[0-9]+$'
+			ORDER BY CAST(SUBSTRING(UPPER(TRIM(roll_no)) FROM 3) AS BIGINT) DESC
+			LIMIT 1
+		`);
+		return res.json({ last_roll_no: result.rows[0]?.roll_no ?? null });
+	} catch (err) {
+		console.error('GET /students/last-roll-number error:', err);
+		return res.status(500).json({ error: 'Failed to fetch the last student roll number' });
+	}
+});
+
+app.get('/students/:value', async (req, res) => {
+	const { value } = req.params;
+	const upperValue = String(value).toUpperCase();
+
+	try {
+		if (upperValue.startsWith('IA') || upperValue.startsWith('IG')) {
+			const studentResult = await pool.query(
+				`
+			SELECT
+			s.roll_no,
+			s.name,
+			s.class,
+			s.board,
+			s.mode_of_education,
+			s.phone,
+			s.email,
+			s.school_name,
+			s.password,
+			COALESCE(f.total_fee, 0) AS total_fee,
+			COALESCE(f.fee_paid, 0) AS fee_paid,
+			f.next_due
+			FROM students s
+			LEFT JOIN fees f ON s.roll_no = f.roll_no
+			WHERE UPPER(TRIM(s.roll_no)) = UPPER(TRIM($1))
+			`,
+				[ upperValue ]
+			);
+
+			if (studentResult.rows.length === 0) {
+				return res.status(404).json({ error: 'Student not found' });
+			}
+
+			const subjectsResult = await pool.query(
+				`
+			SELECT
+			ss.subject_id,
+			sub.subject_name
+			FROM student_subjects ss
+			JOIN subjects sub ON ss.subject_id = sub.subject_id
+			WHERE UPPER(TRIM(ss.roll_no)) = UPPER(TRIM($1))
+			ORDER BY ss.subject_id ASC
+			`,
+				[ upperValue ]
+			);
+
+			return res.json({
+				...studentResult.rows[0],
+				subjects: subjectsResult.rows
+			});
+		}
+
+		const classResult = await pool.query(
+			`
+		SELECT roll_no, name
+		FROM students
+		WHERE class = $1
+		ORDER BY roll_no ASC
+		`,
+			[ value ]
+		);
+
+		return res.json(classResult.rows);
+	} catch (err) {
+		console.error('GET /students/:value error:', err);
+		res.status(500).json({
+			error: 'Failed to fetch student data',
+			details: err.message
+		});
+	}
+});
+async function generateNextStudentRollNo(client) {
+	const result = await client.query(`
+		SELECT roll_no
+		FROM students
+		WHERE UPPER(TRIM(roll_no)) LIKE 'IA%'
+		ORDER BY CAST(REGEXP_REPLACE(roll_no, '\\D', '', 'g') AS INTEGER) DESC
+		LIMIT 1
+	`);
+
+	if (result.rows.length === 0) {
+		return 'IA001';
+	}
+
+	const lastRoll = String(result.rows[0].roll_no || '').toUpperCase().trim();
+	const lastNumber = Number(lastRoll.replace('IA', ''));
+
+	return `IA${String(lastNumber + 1).padStart(3, '0')}`;
+}
+
+app.post('/students', async (req, res) => {
+	const client = await pool.connect();
+
+	try {
+		const {
+			roll_no,
+			name,
+			class: className,
+			board,
+			mode_of_education,
+			phone,
+			email,
+			school_name,
+			password,
+			subject_ids,
+			total_fee,
+			fee_paid,
+			next_due,
+			test_writing_day
+		} = req.body;
+
+		if (!name || !className || !board || !mode_of_education || !phone || !email || !school_name) {
+			return res.status(400).json({
+				error: 'All basic student fields are required'
+			});
+		}
+
+		if (!Array.isArray(subject_ids) || subject_ids.length === 0) {
+			return res.status(400).json({
+				error: 'At least one subject must be selected'
+			});
+		}
+
+		const normalizedTestWritingDay = test_writing_day == null || String(test_writing_day).trim() === ''
+			? null
+			: String(test_writing_day).trim();
+		if (normalizedTestWritingDay && !['Sunday', 'Monday', 'Tuesday'].includes(normalizedTestWritingDay)) {
+			return res.status(400).json({ error: 'test_writing_day must be Sunday, Monday, or Tuesday' });
+		}
+
+		await client.query('BEGIN');
+
+		const requestedRollNo = String(roll_no || '').trim().toUpperCase();
+		if (requestedRollNo && !/^IA[0-9]+$/.test(requestedRollNo)) {
+			return res.status(400).json({ error: 'Student roll number must use the IA prefix followed by digits' });
+		}
+		const newRoll = requestedRollNo || await generateNextStudentRollNo(client);
+		const finalPassword = password && String(password).trim() !== '' ? String(password).trim() : newRoll;
+
+		await client.query(
+			`
+		INSERT INTO students (
+			roll_no,
+			name,
+			class,
+			board,
+			mode_of_education,
+			phone,
+			email,
+			school_name,
+			password,
+			test_writing_day
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		`,
+			[
+				newRoll,
+				String(name).trim(),
+				String(className).trim(),
+				String(board).trim(),
+				String(mode_of_education).trim(),
+				String(phone).trim(),
+				String(email).trim(),
+				String(school_name).trim(),
+				finalPassword,
+				normalizedTestWritingDay
+			]
+		);
+
+		for (const subjectId of subject_ids) {
+			const subjectCheck = await client.query(`SELECT subject_id FROM subjects WHERE subject_id = $1`, [
+				subjectId
+			]);
+
+			if (subjectCheck.rows.length === 0) {
+				await client.query('ROLLBACK');
+				return res.status(400).json({
+					error: `Subject ${subjectId} does not exist`
+				});
+			}
+
+			await client.query(
+				`
+			INSERT INTO student_subjects (roll_no, subject_id)
+			VALUES ($1,$2)
+			`,
+				[ newRoll, Number(subjectId) ]
+			);
+		}
+
+		await client.query(
+			`
+		INSERT INTO fees (
+			roll_no,
+			total_fee,
+			fee_paid,
+			next_due
+		)
+		VALUES ($1,$2,$3,$4)
+		`,
+			[
+				newRoll,
+				total_fee === '' || total_fee === undefined || total_fee === null ? 0 : Number(total_fee),
+				fee_paid === '' || fee_paid === undefined || fee_paid === null ? 0 : Number(fee_paid),
+				next_due || null
+			]
+		);
+
+		await client.query('COMMIT');
+
+		res.status(201).json({
+			message: 'Student added successfully',
+			roll_no: newRoll
+		});
+	} catch (err) {
+		await client.query('ROLLBACK');
+		console.error('POST /students error:', err);
+
+		if (err.code === '23505') {
+			return res.status(400).json({ error: 'Duplicate student entry' });
+		}
+
+		res.status(500).json({
+			error: 'Failed to add student',
+			details: err.message
+		});
+	} finally {
+		client.release();
+	}
+});
+app.put('/students/:roll_no', async (req, res) => {
+	const client = await pool.connect();
+
+	try {
+		const oldRollNo = String(req.params.roll_no).trim().toUpperCase();
+
+		const {
+			roll_no,
+			name,
+			class: className,
+			board,
+			mode_of_education,
+			phone,
+			email,
+			school_name,
+			password,
+			subject_ids,
+			total_fee,
+			fee_paid,
+			next_due
+		} = req.body;
+
+		if (
+			!roll_no ||
+			!name ||
+			!className ||
+			!board ||
+			!mode_of_education ||
+			!phone ||
+			!email ||
+			!school_name ||
+			!password
+		) {
+			return res.status(400).json({
+				error: 'All basic student fields are required'
+			});
+		}
+
+		if (!Array.isArray(subject_ids) || subject_ids.length === 0) {
+			return res.status(400).json({
+				error: 'At least one subject must be selected'
+			});
+		}
+
+		await client.query('BEGIN');
+
+		const existingStudent = await client.query(
+			`SELECT * FROM students WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`,
+			[ oldRollNo ]
+		);
+
+		if (existingStudent.rows.length === 0) {
+			await client.query('ROLLBACK');
+			return res.status(404).json({ error: 'Student not found' });
+		}
+
+		const newRollNo = String(roll_no).trim().toUpperCase();
+
+		if (oldRollNo !== newRollNo) {
+			const duplicateCheck = await client.query(
+				`SELECT roll_no FROM students WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`,
+				[ newRollNo ]
+			);
+
+			if (duplicateCheck.rows.length > 0) {
+				await client.query('ROLLBACK');
+				return res.status(400).json({ error: 'New roll number already exists' });
+			}
+
+			await client.query(`UPDATE student_subjects SET roll_no = $1 WHERE roll_no = $2`, [ newRollNo, oldRollNo ]);
+			await client.query(`UPDATE fees SET roll_no = $1 WHERE roll_no = $2`, [ newRollNo, oldRollNo ]);
+			await client.query(`UPDATE attendance SET roll_no = $1 WHERE roll_no = $2`, [ newRollNo, oldRollNo ]);
+			await client.query(`UPDATE marks SET roll_no = $1 WHERE roll_no = $2`, [ newRollNo, oldRollNo ]);
+		}
+
+		await client.query(
+			`
+		UPDATE students
+		SET
+			roll_no = $1,
+			name = $2,
+			class = $3,
+			board = $4,
+			mode_of_education = $5,
+			phone = $6,
+			email = $7,
+			school_name = $8,
+			password = $9
+		WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($10))
+		`,
+			[
+				newRollNo,
+				String(name).trim(),
+				String(className).trim(),
+				String(board).trim(),
+				String(mode_of_education).trim(),
+				String(phone).trim(),
+				String(email).trim(),
+				String(school_name).trim(),
+				String(password).trim(),
+				oldRollNo
+			]
+		);
+
+		await client.query(`DELETE FROM student_subjects WHERE roll_no = $1`, [ newRollNo ]);
+
+		for (const subjectId of subject_ids) {
+			const subjectCheck = await client.query(`SELECT subject_id FROM subjects WHERE subject_id = $1`, [
+				subjectId
+			]);
+
+			if (subjectCheck.rows.length === 0) {
+				await client.query('ROLLBACK');
+				return res.status(400).json({
+					error: `Subject ${subjectId} does not exist`
+				});
+			}
+
+			await client.query(
+				`
+			INSERT INTO student_subjects (roll_no, subject_id)
+			VALUES ($1,$2)
+			`,
+				[ newRollNo, Number(subjectId) ]
+			);
+		}
+
+		const feeCheck = await client.query(`SELECT roll_no FROM fees WHERE roll_no = $1`, [ newRollNo ]);
+
+		if (feeCheck.rows.length > 0) {
+			await client.query(
+				`
+			UPDATE fees
+			SET total_fee = $1,
+				fee_paid = $2,
+				next_due = $3
+			WHERE roll_no = $4
+			`,
+				[
+					total_fee === '' || total_fee === undefined || total_fee === null ? 0 : Number(total_fee),
+					fee_paid === '' || fee_paid === undefined || fee_paid === null ? 0 : Number(fee_paid),
+					next_due || null,
+					newRollNo
+				]
+			);
+		} else {
+			await client.query(
+				`
+			INSERT INTO fees (
+			roll_no,
+			total_fee,
+			fee_paid,
+			next_due
+			)
+			VALUES ($1,$2,$3,$4)
+			`,
+				[
+					newRollNo,
+					total_fee === '' || total_fee === undefined || total_fee === null ? 0 : Number(total_fee),
+					fee_paid === '' || fee_paid === undefined || fee_paid === null ? 0 : Number(fee_paid),
+					next_due || null
+				]
+			);
+		}
+
+		await client.query('COMMIT');
+
+		res.json({ message: 'Student updated successfully' });
+	} catch (err) {
+		await client.query('ROLLBACK');
+		console.error('PUT /students/:roll_no error:', err);
+		res.status(500).json({
+			error: 'Failed to update student',
+			details: err.message
+		});
+	} finally {
+		client.release();
+	}
+});
+
+app.delete('/students/:roll_no', async (req, res) => {
+	const client = await pool.connect();
+	const { roll_no } = req.params;
+
+	try {
+		await client.query('BEGIN');
+
+		const existingStudent = await client.query(
+			`SELECT * FROM students WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`,
+			[ roll_no ]
+		);
+
+		if (existingStudent.rows.length === 0) {
+			await client.query('ROLLBACK');
+			return res.status(404).json({ error: 'Student not found' });
+		}
+
+		await client.query(`DELETE FROM student_subjects WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`, [ roll_no ]);
+		await client.query(`DELETE FROM fees WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`, [ roll_no ]);
+		await client.query(`DELETE FROM attendance WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`, [ roll_no ]);
+		await client.query(`DELETE FROM marks WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`, [ roll_no ]);
+		await client.query(`DELETE FROM students WHERE UPPER(TRIM(roll_no)) = UPPER(TRIM($1))`, [ roll_no ]);
+
+		await client.query('COMMIT');
+
+		res.json({ message: 'Student deleted successfully' });
+	} catch (err) {
+		await client.query('ROLLBACK');
+		console.error('DELETE /students/:roll_no error:', err);
+		res.status(500).json({
+			error: 'Failed to delete student',
+			details: err.message
+		});
+	} finally {
+		client.release();
+	}
+});
+
+app.get('/student-class-board-options', async (req, res) => {
+	try {
+		const result = await pool.query(`
+		SELECT DISTINCT class, board
+		FROM students
+		ORDER BY board, class
+		`);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /student-class-board-options error:', err);
+		res.status(500).json({ error: 'Failed to fetch class/board options' });
+	}
+});
+/* =========================================================
+	FACULTY TASKS
+	========================================================= */
+
+async function ensureDailyTasksForToday() {
+	const today = new Date().toISOString().slice(0, 10);
+
+	const templates = await pool.query(`
+			SELECT *
+			FROM faculty_tasks
+			WHERE task_type = 'Daily'
+			AND parent_daily_task_id IS NULL
+		`);
+
+	for (const template of templates.rows) {
+		const existing = await pool.query(
+			`
+				SELECT id
+				FROM faculty_tasks
+				WHERE parent_daily_task_id = $1
+				AND task_date = $2
+				LIMIT 1
+				`,
+			[ template.id, today ]
+		);
+
+		if (existing.rows.length === 0) {
+			await pool.query(
+				`
+					INSERT INTO faculty_tasks (
+						faculty_id,
+						faculty_name,
+						class_name,
+						subject_name,
+						total_test_note,
+						other_tasks,
+						due_date,
+						priority,
+						assigned_by,
+						task_type,
+						parent_daily_task_id,
+						task_date,
+						is_completed,
+						completed_at
+					)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Daily',$10,$11,FALSE,NULL)
+					`,
+				[
+					template.faculty_id,
+					template.faculty_name,
+					template.class_name,
+					template.subject_name || '',
+					template.total_test_note || '',
+					template.other_tasks || '',
+					today,
+					template.priority || 'Medium',
+					template.assigned_by,
+					template.id,
+					today
+				]
+			);
+		}
+	}
+}
+
+app.get('/faculty-tasks/:facultyId', async (req, res) => {
+	const { facultyId } = req.params;
+
+	try {
+		await cleanupCompletedTasks();
+		await ensureDailyTasksForToday();
+
+		const result = await pool.query(
+			`
+				SELECT
+					id,
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name,
+					total_test_note,
+					other_tasks,
+					due_date,
+					priority,
+					is_completed,
+					completed_at,
+					assigned_by,
+					created_at,
+					task_type,
+					parent_daily_task_id,
+					task_date
+				FROM faculty_tasks
+				WHERE faculty_id = $1
+	AND (
+		task_type = 'Weekly'
+		OR task_type IS NULL
+		OR (
+		task_type = 'Daily'
+		AND parent_daily_task_id IS NOT NULL
+		AND is_completed = FALSE
+		)
+	)
+				ORDER BY created_at DESC
+				`,
+			[ facultyId ]
+		);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /faculty-tasks/:facultyId error:', err);
+		res.status(500).json({
+			error: 'Failed to fetch faculty tasks',
+			details: err.message
+		});
+	}
+});
+
+app.get('/faculty-tasks-all', async (req, res) => {
+	const loginFacultyId = req.query.loginFacultyId;
+
+	try {
+		if (![ 'IG001', 'IG002' ].includes(loginFacultyId)) {
+			return res.status(403).json({
+				error: 'Only IG001 and IG002 can view all faculty tasks'
+			});
+		}
+
+		await cleanupCompletedTasks();
+
+		const result = await pool.query(`
+				SELECT
+					id,
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name,
+					total_test_note,
+					other_tasks,
+					due_date,
+					priority,
+					is_completed,
+					completed_at,
+					assigned_by,
+					created_at,
+					task_type,
+					parent_daily_task_id,
+					task_date
+				FROM faculty_tasks
+				WHERE task_type = 'Weekly'
+				OR task_type IS NULL
+				ORDER BY created_at DESC
+			`);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /faculty-tasks-all error:', err);
+		res.status(500).json({
+			error: 'Failed to fetch all faculty tasks',
+			details: err.message
+		});
+	}
+});
+
+app.get('/faculty-daily-tasks-all', async (req, res) => {
+	const loginFacultyId = req.query.loginFacultyId;
+
+	try {
+		if (![ 'IG001', 'IG002' ].includes(loginFacultyId)) {
+			return res.status(403).json({
+				error: 'Only IG001 and IG002 can view all faculty daily tasks'
+			});
+		}
+
+		await ensureDailyTasksForToday();
+
+		const today = new Date().toISOString().slice(0, 10);
+
+		const result = await pool.query(
+			`
+				SELECT
+					id,
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name,
+					total_test_note,
+					other_tasks,
+					due_date,
+					priority,
+					is_completed,
+					completed_at,
+					assigned_by,
+					created_at,
+					task_type,
+					parent_daily_task_id,
+					task_date
+				FROM faculty_tasks
+				WHERE task_type = 'Daily'
+				AND parent_daily_task_id IS NOT NULL
+				AND task_date = $1
+				ORDER BY faculty_id ASC, created_at DESC
+				`,
+			[ today ]
+		);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /faculty-daily-tasks-all error:', err);
+		res.status(500).json({
+			error: 'Failed to fetch daily tasks',
+			details: err.message
+		});
+	}
+});
+
+app.post('/faculty-tasks', async (req, res) => {
+	const {
+		loginFacultyId,
+		faculty_id,
+		faculty_name,
+		class_name,
+		subject_name,
+		total_test_note,
+		other_tasks,
+		due_date,
+		priority,
+		task_type
+	} = req.body;
+
+	try {
+		if (!faculty_id || !faculty_name || !class_name) {
+			return res.status(400).json({
+				error: 'Faculty Name and Class are required'
+			});
+		}
+
+		if (!subject_name && !other_tasks) {
+			return res.status(400).json({
+				error: 'Please select Test Code or enter Other Tasks'
+			});
+		}
+
+		if (![ 'IG001', 'IG002' ].includes(loginFacultyId)) {
+			return res.status(403).json({
+				error: 'Only IG001 and IG002 can assign tasks'
+			});
+		}
+
+		const finalTaskType = task_type === 'Daily' ? 'Daily' : 'Weekly';
+		const today = new Date().toISOString().slice(0, 10);
+
+		if (finalTaskType === 'Daily') {
+			const templateResult = await pool.query(
+				`
+					INSERT INTO faculty_tasks (
+						faculty_id,
+						faculty_name,
+						class_name,
+						subject_name,
+						total_test_note,
+						other_tasks,
+						due_date,
+						priority,
+						assigned_by,
+						task_type,
+						parent_daily_task_id,
+						task_date
+					)
+					VALUES ($1,$2,$3,$4,$5,$6,NULL,$7,$8,'Daily',NULL,NULL)
+					RETURNING *
+					`,
+				[
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name || '',
+					total_test_note || '',
+					other_tasks || '',
+					priority || 'Medium',
+					loginFacultyId
+				]
+			);
+
+			const template = templateResult.rows[0];
+
+			const todayTaskResult = await pool.query(
+				`
+					INSERT INTO faculty_tasks (
+						faculty_id,
+						faculty_name,
+						class_name,
+						subject_name,
+						total_test_note,
+						other_tasks,
+						due_date,
+						priority,
+						assigned_by,
+						task_type,
+						parent_daily_task_id,
+						task_date,
+						is_completed,
+						completed_at
+					)
+					VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Daily',$10,$11,FALSE,NULL)
+					RETURNING *
+					`,
+				[
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name || '',
+					total_test_note || '',
+					other_tasks || '',
+					today,
+					priority || 'Medium',
+					loginFacultyId,
+					template.id,
+					today
+				]
+			);
+
+			await createFacultyNotification(pool, {
+				facultyId: faculty_id,
+				moduleName: 'tasks',
+				message: 'A new daily task has been assigned to you.',
+				title: 'New Daily Task Assigned',
+				data: { module: 'tasks', task_id: todayTaskResult.rows[0].id }
+			});
+
+			return res.json({
+				message: 'Daily task assigned successfully',
+				task: todayTaskResult.rows[0]
+			});
+		}
+
+		const result = await pool.query(
+			`
+				INSERT INTO faculty_tasks (
+					faculty_id,
+					faculty_name,
+					class_name,
+					subject_name,
+					total_test_note,
+					other_tasks,
+					due_date,
+					priority,
+					assigned_by,
+					task_type,
+					parent_daily_task_id,
+					task_date
+				)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'Weekly',NULL,NULL)
+				RETURNING *
+				`,
+			[
+				faculty_id,
+				faculty_name,
+				class_name,
+				subject_name || '',
+				total_test_note || '',
+				other_tasks || '',
+				due_date || null,
+				priority || 'Medium',
+				loginFacultyId
+			]
+		);
+		await createFacultyNotification(pool, {
+			facultyId: faculty_id,
+			moduleName: 'tasks',
+			message: 'A new weekly task has been assigned to you.',
+			title: 'New Weekly Task Assigned',
+			data: { module: 'tasks', task_id: result.rows[0].id }
+		});
+		res.json({
+			message: 'Task assigned successfully',
+			task: result.rows[0]
+		});
+	} catch (err) {
+		console.error('POST /faculty-tasks error:', err);
+		res.status(500).json({
+			error: 'Failed to assign task',
+			details: err.message
+		});
+	}
+});
+
+app.put('/faculty-tasks/:id', async (req, res) => {
+	const { id } = req.params;
+	const { is_completed, faculty_id, faculty_name, action } = req.body;
+
+	try {
+		let result;
+
+		if (action === 'edit') {
+			const loginFacultyId = String(req.body.loginFacultyId || '').trim().toUpperCase();
+			const updatedFacultyId = String(faculty_id || '').trim().toUpperCase();
+			const updatedFacultyName = String(faculty_name || '').trim();
+			const className = String(req.body.class_name || '').trim();
+			const taskType = req.body.task_type === 'Daily' ? 'Daily' : 'Weekly';
+
+			if (!['IG001', 'IG002'].includes(loginFacultyId)) {
+				return res.status(403).json({ error: 'Only IG001 and IG002 can edit faculty tasks' });
+			}
+
+			if (!updatedFacultyId || !updatedFacultyName || !className) {
+				return res.status(400).json({ error: 'Faculty Name and Class are required' });
+			}
+
+			if (taskType === 'Weekly' && !req.body.due_date) {
+				return res.status(400).json({ error: 'Due Date is required for weekly tasks' });
+			}
+
+			result = await pool.query(
+				`
+					UPDATE faculty_tasks
+					SET faculty_id = $1,
+						faculty_name = $2,
+						class_name = $3,
+						subject_name = $4,
+						total_test_note = $5,
+						other_tasks = $6,
+						due_date = CASE WHEN $9 = 'Daily' THEN due_date ELSE $7::date END,
+						priority = $8
+					WHERE id = $10
+					RETURNING *
+				`,
+				[
+					updatedFacultyId,
+					updatedFacultyName,
+					className,
+					String(req.body.subject_name || ''),
+					String(req.body.total_test_note || ''),
+					String(req.body.other_tasks || ''),
+					req.body.due_date || null,
+					taskType === 'Daily' ? 'High' : (req.body.priority || 'Medium'),
+					taskType,
+					id
+				]
+			);
+		} else if (faculty_id && faculty_name) {
+			result = await pool.query(
+				`
+					UPDATE faculty_tasks
+					SET faculty_id = $1,
+						faculty_name = $2,
+						is_completed = FALSE,
+						completed_at = NULL
+					WHERE id = $3
+					RETURNING *
+					`,
+				[ faculty_id, faculty_name, id ]
+			);
+		} else if (typeof is_completed === 'boolean') {
+			result = await pool.query(
+				`
+					UPDATE faculty_tasks
+					SET is_completed = $1,
+						completed_at = CASE
+						WHEN $1 = TRUE THEN CURRENT_TIMESTAMP
+						ELSE NULL
+						END
+					WHERE id = $2
+					RETURNING *
+					`,
+				[ is_completed, id ]
+			);
+		} else {
+			return res.status(400).json({
+				error: 'No valid update data provided'
+			});
+		}
+
+		if (result.rowCount === 0) {
+			return res.status(404).json({ error: 'Task not found' });
+		}
+		const updatedTask = result.rows[0];
+
+		if (action === 'edit') {
+			try {
+				await createFacultyNotification(pool, {
+					facultyId: updatedTask.faculty_id,
+					moduleName: 'tasks',
+					message: 'Your assigned task has been updated by admin.',
+					title: 'Task Updated',
+					data: {
+						module: 'tasks',
+						taskId: updatedTask.id,
+						event: 'task-updated'
+					}
+				});
+			} catch (notificationError) {
+				console.error('Faculty task edit notification failed:', notificationError);
+			}
+		}
+
+		if (action !== 'edit' && updatedTask.is_completed === true) {
+			const moduleName = updatedTask.task_type === 'Daily' ? 'daily-tasks' : 'all-tasks';
+
+			const message =
+				updatedTask.task_type === 'Daily'
+					? `${updatedTask.faculty_name} completed a daily task`
+					: `${updatedTask.faculty_name} completed a weekly task`;
+
+			await pool.query(
+				`
+		INSERT INTO faculty_notifications
+		(faculty_id, module_name, message)
+		VALUES ($1, $2, $3), ($4, $5, $6)
+		`,
+				[ 'IG001', moduleName, message, 'IG002', moduleName, message ]
+			);
+		}
+		res.json(updatedTask);
+	} catch (err) {
+		console.error('PUT /faculty-tasks/:id error:', err);
+		res.status(500).json({
+			error: 'Failed to update task',
+			details: err.message
+		});
+	}
+});
+
+app.delete('/faculty-tasks/:id', async (req, res) => {
+	const { id } = req.params;
+	const loginFacultyId = req.query.loginFacultyId;
+
+	try {
+		if (![ 'IG001', 'IG002' ].includes(loginFacultyId)) {
+			return res.status(403).json({
+				error: 'Only IG001 and IG002 can delete faculty tasks'
+			});
+		}
+
+		const taskResult = await pool.query(
+			`
+			SELECT id, parent_daily_task_id, task_type
+			FROM faculty_tasks
+			WHERE id = $1
+			`,
+			[ id ]
+		);
+
+		if (taskResult.rows.length === 0) {
+			return res.status(404).json({ error: 'Task not found' });
+		}
+
+		const task = taskResult.rows[0];
+
+		const deleteId = task.parent_daily_task_id ? task.parent_daily_task_id : task.id;
+
+		const result = await pool.query(
+			`
+			DELETE FROM faculty_tasks
+			WHERE id = $1
+			   OR parent_daily_task_id = $1
+			RETURNING *
+			`,
+			[ deleteId ]
+		);
+
+		res.json({
+			message: 'Task deleted successfully',
+			deletedCount: result.rowCount
+		});
+	} catch (err) {
+		console.error('DELETE /faculty-tasks/:id error:', err);
+		res.status(500).json({
+			error: 'Failed to delete task',
+			details: err.message
+		});
+	}
+});
+
+/* =========================================================
+	ENQUIRIES
+	========================================================= */
+app.put('/enquiries/:id', async (req, res) => {
+	const { id } = req.params;
+	const { status, comment, reason } = req.body;
+	const normalizedStatus = String(status || '').trim();
+	const normalizedReason = String(reason || '').trim();
+
+	if (normalizedStatus.toLowerCase() === 'pending' && !normalizedReason) {
+		return res.status(400).json({
+			success: false,
+			error: 'A reason is required when marking an enquiry as Pending'
+		});
+	}
+
+	try {
+		const result = await pool.query(
+			`
+		UPDATE enquiries
+		SET status = $1,
+			comment = $2,
+			reason = $3
+		WHERE id = $4
+		RETURNING *
+		`,
+			[ normalizedStatus || 'Pending', comment || null, normalizedReason || null, id ]
+		);
+
+		if (result.rowCount === 0) {
+			return res.status(404).json({
+				success: false,
+				error: 'Enquiry not found'
+			});
+		}
+
+		res.json({
+			success: true,
+			message: 'Enquiry updated successfully',
+			enquiry: result.rows[0]
+		});
+	} catch (err) {
+		console.error('PUT /enquiries/:id error:', err);
+		res.status(500).json({
+			success: false,
+			error: 'Failed to update enquiry'
+		});
+	}
+});
+
+app.delete('/enquiries/:id', async (req, res) => {
+	const { id } = req.params;
+
+	try {
+		const result = await pool.query(
+			`
+		DELETE FROM enquiries
+		WHERE id = $1
+		RETURNING *
+		`,
+			[ id ]
+		);
+
+		if (result.rowCount === 0) {
+			return res.status(404).json({
+				success: false,
+				error: 'Enquiry not found'
+			});
+		}
+
+		res.json({
+			success: true,
+			message: 'Enquiry deleted successfully',
+			deleted: result.rows[0]
+		});
+	} catch (err) {
+		console.error('DELETE /enquiries/:id error:', err);
+		res.status(500).json({
+			success: false,
+			error: 'Failed to delete enquiry',
+			details: err.message
+		});
+	}
+});
+
+app.post('/enquiries', async (req, res) => {
+	try {
+		const {
+			studentName,
+			classBoard,
+			schoolName,
+			subjects,
+			academicYearFrom,
+			academicYearTo,
+			modeOfEducation,
+			parentName,
+			mobileNumber,
+			secondaryContact,
+			area,
+			reference
+		} = req.body;
+
+		const cleanMobile = String(mobileNumber || '').replace(/\D/g, '').trim();
+		const cleanSecondary = String(secondaryContact || '').replace(/\D/g, '').trim();
+		const cleanAcademicYearFrom = String(academicYearFrom || '').replace(/\D/g, '').trim();
+		const cleanAcademicYearTo = String(academicYearTo || '').replace(/\D/g, '').trim();
+
+		if (!/^\d{4}$/.test(cleanAcademicYearFrom)) {
+			return res.status(400).json({
+				message: 'Academic Year From must contain 4 digits'
+			});
+		}
+
+		if (!/^\d{4}$/.test(cleanAcademicYearTo)) {
+			return res.status(400).json({
+				message: 'Academic Year To must contain 4 digits'
+			});
+		}
+
+		if (Number(cleanAcademicYearTo) <= Number(cleanAcademicYearFrom)) {
+			return res.status(400).json({
+				message: 'Academic Year To must be greater than From'
+			});
+		}
+
+		if (!/^\d{10}$/.test(cleanMobile)) {
+			return res.status(400).json({
+				message: 'Phone number must contain exactly 10 digits'
+			});
+		}
+
+		if (!cleanSecondary) {
+			return res.status(400).json({
+				message: 'Secondary contact is required'
+			});
+		}
+
+		if (!/^\d{10}$/.test(cleanSecondary)) {
+			return res.status(400).json({
+				message: 'Secondary contact must contain exactly 10 digits'
+			});
+		}
+
+		if (cleanMobile === cleanSecondary) {
+			return res.status(400).json({
+				message: 'Primary and Secondary contact numbers cannot be the same'
+			});
+		}
+
+		const result = await pool.query(
+			`
+		INSERT INTO enquiries
+		(
+			student_name,
+			mobile_number,
+			class_board,
+			school_name,
+			subjects,
+			academic_year_from,
+			academic_year_to,
+			parent_name,
+			secondary_contact,
+			area,
+			mode_of_education,
+			reference
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		RETURNING *
+		`,
+			[
+				studentName,
+				cleanMobile,
+				classBoard,
+				schoolName,
+				subjects,
+				cleanAcademicYearFrom,
+				cleanAcademicYearTo,
+				parentName,
+				cleanSecondary,
+				area,
+				modeOfEducation,
+				reference || null
+			]
+		);
+
+		res.status(201).json(result.rows[0]);
+	} catch (err) {
+		console.error('POST /enquiries error:', err);
+		res.status(500).json({ message: 'Failed to submit enquiry' });
+	}
+});
+
+app.get('/enquiries', async (req, res) => {
+	try {
+		const result = await pool.query(`
+		SELECT
+			enq_id,
+			id,
+			student_name,
+			mobile_number,
+			class_board,
+			school_name,
+			subjects,
+			academic_year_from,
+			academic_year_to,
+			mode_of_education,
+			parent_name,
+			secondary_contact,
+			created_at,
+			status,
+			comment,
+			reason,
+			area,
+			reference
+		FROM enquiries
+		ORDER BY created_at DESC
+		`);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /enquiries error:', err);
+		res.status(500).json({ error: err.message });
+	}
+});
+/* =========================================================
+	ANSWER SHEET REQUESTS
+	========================================================= */
+app.get('/student-answer-sheet-data/:rollNo', async (req, res) => {
+	const { rollNo } = req.params;
+
+	try {
+		const studentResult = await pool.query(
+			`
+		SELECT roll_no, name, class, board
+		FROM students
+		WHERE roll_no = $1
+		`,
+			[ rollNo ]
+		);
+
+		if (studentResult.rows.length === 0) {
+			return res.status(404).json({ error: 'Student not found' });
+		}
+
+		const student = studentResult.rows[0];
+
+		const testsResult = await pool.query(
+			`
+		SELECT test_code, test_date, subject_id, total_marks, portion
+		FROM tests
+		WHERE class = $1 AND board = $2
+		ORDER BY test_date DESC, test_code ASC
+		`,
+			[ student.class, student.board ]
+		);
+
+		res.json({
+			student,
+			tests: testsResult.rows
+		});
+	} catch (error) {
+		console.error('GET /student-answer-sheet-data/:rollNo error:', error);
+		res.status(500).json({
+			error: 'Server error while fetching data'
+		});
+	}
+});
+
+app.post('/answer-sheet-requests', async (req, res) => {
+	const { roll_no, test_code, requested_phone } = req.body;
+
+	try {
+		if (!roll_no || !test_code || !requested_phone) {
+			return res.status(400).json({
+				error: 'roll_no, test_code and requested_phone are required'
+			});
+		}
+
+		const cleanPhone = String(requested_phone).replace(/\D/g, '').trim();
+
+		if (!/^\d{10}$/.test(cleanPhone)) {
+			return res.status(400).json({
+				error: 'Phone number must contain exactly 10 digits'
+			});
+		}
+
+		const studentResult = await pool.query(
+			`
+		SELECT roll_no, name, class, board
+		FROM students
+		WHERE roll_no = $1
+		`,
+			[ roll_no ]
+		);
+
+		if (studentResult.rows.length === 0) {
+			return res.status(404).json({ error: 'Student not found' });
+		}
+
+		const student = studentResult.rows[0];
+
+		const validTestResult = await pool.query(
+			`
+		SELECT test_code
+		FROM tests
+		WHERE test_code = $1
+			AND class = $2
+			AND board = $3
+		`,
+			[ test_code, student.class, student.board ]
+		);
+
+		if (validTestResult.rows.length === 0) {
+			return res.status(400).json({
+				error: 'Selected test code is not valid for this student'
+			});
+		}
+
+		const duplicateResult = await pool.query(
+			`
+		SELECT id
+		FROM answer_sheet_requests
+		WHERE roll_no = $1
+			AND test_code = $2
+			AND status = 'Pending'
+		`,
+			[ roll_no, test_code ]
+		);
+
+		if (duplicateResult.rows.length > 0) {
+			return res.status(400).json({
+				error: 'You already have a pending request for this test code'
+			});
+		}
+
+		const insertResult = await pool.query(
+			`
+		INSERT INTO answer_sheet_requests
+		(
+			roll_no,
+			student_name,
+			class_name,
+			board,
+			test_code,
+			requested_phone,
+			status
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,'Pending')
+		RETURNING *
+		`,
+			[ student.roll_no, student.name, student.class, student.board, test_code, cleanPhone ]
+		);
+
+		res.status(201).json({
+			message: 'Answer sheet request submitted successfully',
+			request: insertResult.rows[0]
+		});
+	} catch (error) {
+		console.error('POST /answer-sheet-requests error:', error);
+		res.status(500).json({
+			error: 'Server error while saving request'
+		});
+	}
+});
+
+app.get('/answer-sheet-requests', async (req, res) => {
+	try {
+		const result = await pool.query(`
+		SELECT *
+		FROM answer_sheet_requests
+		ORDER BY requested_at DESC
+		`);
+
+		res.json(result.rows);
+	} catch (error) {
+		console.error('GET /answer-sheet-requests error:', error);
+		res.status(500).json({
+			error: 'Server error while fetching requests',
+			details: error.message
+		});
+	}
+});
+
+app.put('/answer-sheet-requests/:id', async (req, res) => {
+	const { id } = req.params;
+	const { status } = req.body;
+
+	try {
+		if (!status) {
+			return res.status(400).json({ error: 'status is required' });
+		}
+
+		const result = await pool.query(
+			`
+		UPDATE answer_sheet_requests
+		SET status = $1
+		WHERE id = $2
+		RETURNING *
+		`,
+			[ status, id ]
+		);
+
+		if (result.rows.length === 0) {
+			return res.status(404).json({ error: 'Request not found' });
+		}
+
+		res.json({
+			message: 'Request updated successfully',
+			request: result.rows[0]
+		});
+	} catch (error) {
+		console.error('PUT /answer-sheet-requests/:id error:', error);
+		res.status(500).json({
+			error: 'Server error while updating request'
+		});
+	}
+});
+
+app.delete('/answer-sheet-requests/:id', async (req, res) => {
+	const { id } = req.params;
+
+	try {
+		const result = await pool.query(
+			`
+		DELETE FROM answer_sheet_requests
+		WHERE id = $1
+		RETURNING *
+		`,
+			[ id ]
+		);
+
+		if (result.rows.length === 0) {
+			return res.status(404).json({ error: 'Request not found' });
+		}
+
+		res.json({
+			message: 'Request completed and deleted successfully',
+			deletedRequest: result.rows[0]
+		});
+	} catch (error) {
+		console.error('DELETE /answer-sheet-requests/:id error:', error);
+		res.status(500).json({
+			error: 'Server error while deleting request',
+			details: error.message
+		});
+	}
+});
+
+/* =========================================================
+	REGISTERED STUDENTS REPORT
+	========================================================= */
+
+	app.get('/registered-students', async (req, res) => {
+	const { className, board, date } = req.query;
+
+	try {
+		await pool.query(`
+			DELETE FROM test_registrations
+			WHERE test_date < CURRENT_DATE
+		`);
+
+		let query = `
+			SELECT
+				tr.id,
+				tr.roll_no,
+				tr.student_name,
+				TRIM(tr.class) AS class,
+				TRIM(tr.board) AS board,
+				tr.test_code,
+				TO_CHAR(tr.test_date, 'YYYY-MM-DD') AS test_date,
+				TO_CHAR(tr.writing_date, 'YYYY-MM-DD') AS writing_date,
+				tr.slot_start,
+				tr.slot_end,
+				tr.duration_minutes,
+				COALESCE(s.subject_name, 'Unknown') AS subject_name,
+				st.academic_year_from,
+				st.academic_year_to
+			FROM test_registrations tr
+			LEFT JOIN subjects s
+				ON tr.subject_id = s.subject_id
+			LEFT JOIN students st
+				ON UPPER(TRIM(st.roll_no)) = UPPER(TRIM(tr.roll_no))
+			WHERE 1=1
+		`;
+
+		const values = [];
+		let index = 1;
+
+		if (className) {
+			query += ` AND TRIM(tr.class) = TRIM($${index})`;
+			values.push(className);
+			index++;
+		}
+
+		if (board) {
+			query += ` AND UPPER(TRIM(tr.board)) = UPPER(TRIM($${index}))`;
+			values.push(board);
+			index++;
+		}
+
+		if (date) {
+			query += ` AND tr.test_date = $${index}`;
+			values.push(date);
+			index++;
+		}
+
+		query += `
+			ORDER BY
+				tr.test_date ASC,
+				tr.writing_date ASC NULLS LAST,
+				tr.class ASC,
+				tr.roll_no ASC
+		`;
+
+		const result = await pool.query(query, values);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /registered-students error:', err);
+		res.status(500).json({
+			error: 'Failed to fetch registered students',
+			details: err.message
+		});
+	}
+});
+app.put('/posted-tests/:testCode', async (req, res) => {
+	const { testCode } = req.params;
+
+	const {
+		test_code,
+		subject_id,
+		test_date,
+		total_marks,
+		portion,
+		class_name,
+		board,
+		duration_minutes,
+		registration_end_date,
+		writing_allowed_till
+	} = req.body;
+
+	try {
+		const result = await pool.query(
+			`
+UPDATE tests
+SET
+    subject_id = $1,
+    test_date = $2,
+    total_marks = $3,
+    portion = $4,
+    chapter = $5,
+    class = $6,
+    board = $7,
+    duration_minutes = $8,
+    registration_end_date = $9,
+    writing_allowed_till = $10
+WHERE UPPER(TRIM(test_code)) = UPPER(TRIM($11))
+RETURNING *
+      `,
+			[
+				subject_id,
+				test_date,
+				total_marks,
+				portion,
+				class_name,
+				board,
+				duration_minutes,
+				registration_end_date,
+				writing_allowed_till,
+				testCode
+			]
+		);
+
+		if (result.rows.length === 0) {
+			return res.status(404).json({ error: 'Test not found' });
+		}
+
+		res.json({ message: 'Test updated successfully', test: result.rows[0] });
+	} catch (err) {
+		console.error('PUT /posted-tests/:testCode error:', err);
+		res.status(500).json({ error: 'Failed to update test' });
+	}
+});
+app.get('/faculty-roles', async (req, res) => {
+	try {
+		const result = await pool.query(`
+			SELECT role_id, role_name
+			FROM faculty_roles
+			ORDER BY role_id ASC
+		`);
+
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /faculty-roles error:', err);
+		res.status(500).json({ error: 'Failed to fetch faculty roles' });
+	}
+});
+app.get('/attendance-students', async (req, res) => {
+  const {
+    date,
+    class: className,
+    board,
+    subject_id
+  } = req.query;
+
+  if (!date) {
+    return res.status(400).json({
+      error: 'date is required'
+    });
+  }
+
+  try {
+    const dayOfWeek = new Date(date).getDay();
+
+    // ==========================
+    // SUNDAY MODE
+    // ==========================
+    if (dayOfWeek === 0) {
+      const result = await pool.query(
+        `
+        SELECT
+          roll_no,
+          student_name AS name,
+          class,
+          board,
+          subject_id,
+          test_code
+        FROM test_registrations
+        WHERE writing_date = $1
+        ORDER BY class, subject_id, roll_no
+        `,
+        [date]
+      );
+
+      return res.json({
+        mode: 'sunday',
+        students: result.rows
+      });
+    }
+
+    // ==========================
+    // WEEKDAY MODE
+    // ==========================
+    if (!className || !board || !subject_id) {
+      return res.status(400).json({
+        error: 'class, board and subject_id are required'
+      });
+    }
+
+    const testCheck = await pool.query(
+      `
+      SELECT 1
+      FROM tests
+      WHERE test_date = $1
+        AND TRIM(class) = TRIM($2)
+        AND UPPER(TRIM(board)) = UPPER(TRIM($3))
+        AND subject_id = $4
+      LIMIT 1
+      `,
+      [date, className, board, Number(subject_id)]
+    );
+
+    // ==========================
+    // TEST EXISTS
+    // ==========================
+    if (testCheck.rows.length > 0) {
+      const registrations = await pool.query(
+        `
+        SELECT
+          roll_no,
+          student_name AS name,
+          class,
+          board,
+          subject_id,
+          test_code
+        FROM test_registrations
+        WHERE writing_date = $1
+          AND TRIM(class) = TRIM($2)
+          AND UPPER(TRIM(board)) = UPPER(TRIM($3))
+          AND subject_id = $4
+        ORDER BY roll_no
+        `,
+        [date, className, board, Number(subject_id)]
+      );
+
+      return res.json({
+        mode: 'test',
+        students: registrations.rows
+      });
+    }
+
+    // ==========================
+    // NORMAL ATTENDANCE
+    // ==========================
+    const students = await pool.query(
+      `
+      SELECT DISTINCT
+        s.roll_no,
+        s.name,
+        s.class,
+        s.board,
+        s.phone,
+        s.email,
+        s.school_name,
+        s.password,
+        s.mode_of_education
+      FROM students s
+      INNER JOIN student_subjects ss
+        ON UPPER(TRIM(ss.roll_no)) = UPPER(TRIM(s.roll_no))
+      WHERE TRIM(s.class) = TRIM($1)
+        AND UPPER(TRIM(s.board)) = UPPER(TRIM($2))
+        AND ss.subject_id = $3
+      ORDER BY s.roll_no ASC
+      `,
+      [className, board, Number(subject_id)]
+    );
+
+    return res.json({
+      mode: 'normal',
+      students: students.rows
+    });
+
+  } catch (err) {
+    console.error('GET /attendance-students error:', err);
+
+    return res.status(500).json({
+      error: 'Failed to load attendance students',
+      details: err.message
+    });
+  }
+});
+registerRecordEditRoutes(app, pool);
+
+/* =========================================================
+	SERVER START
+	========================================================= */
+const PORT = process.env.PORT || 5050;
+
+let server;
+let notificationWorker;
+
+async function ensureFacultyNotificationTaskIdColumn() {
+	await pool.query(`
+		ALTER TABLE faculty_notifications
+		ADD COLUMN IF NOT EXISTS task_id BIGINT
+	`);
+}
+
+async function startServer() {
+	await ensureFacultyNotificationTaskIdColumn();
+	await ensureStudentDeviceTokensTable();
+	notificationWorker = createNotificationWorker({
+		pool,
+		sendPushToStudent
+	});
+	notificationWorker.start();
+	server = app.listen(PORT, '0.0.0.0', () => {
+		console.log(`Server running on port ${PORT}`);
+	});
+}
+
+startServer().catch((error) => {
+	console.error('Server startup failed:', error);
+	process.exit(1);
+});
+
+async function shutdown(signal) {
+	console.log(`${signal} received; shutting down`);
+	if (notificationWorker) notificationWorker.stop();
+	if (!server) return process.exit(0);
+	server.close(async () => {
+		await pool.end();
+		process.exit(0);
+	});
+	setTimeout(() => process.exit(1), 10000).unref();
+}
+
+async function ensureStudentDeviceTokensTable() {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS student_device_tokens (
+            id BIGSERIAL PRIMARY KEY,
+            student_id VARCHAR(100) NOT NULL,
+            device_token TEXT NOT NULL UNIQUE,
+            platform VARCHAR(20) NOT NULL DEFAULT 'android',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_student_device_tokens_student_id
+        ON student_device_tokens (UPPER(TRIM(student_id)))
+    `);
+}
+
+async function sendPushToStudent(rollNo, title, body, data = {}) {
+	if (!firebaseMessaging) return { successCount: 0, failureCount: 0, disabled: true };
+
+	const result = await pool.query(
+    	`SELECT device_token AS token
+    	FROM student_device_tokens
+    	WHERE UPPER(TRIM(student_id)) = UPPER(TRIM($1))`,
+    	[rollNo]
+    );
+	const tokens = result.rows.map((row) => row.token).filter(Boolean);
+	if (tokens.length === 0) return { successCount: 0, failureCount: 0 };
+
+	let successCount = 0;
+	let failureCount = 0;
+	for (let index = 0; index < tokens.length; index += 500) {
+		const batchTokens = tokens.slice(index, index + 500);
+		const response = await firebaseMessaging.sendEachForMulticast({
+			tokens: batchTokens,
+			notification: { title, body },
+			data: Object.fromEntries(
+				Object.entries(data).map(([key, value]) => [key, String(value)])
+			),
+			android: { priority: 'high' }
+		});
+		successCount += response.successCount;
+		failureCount += response.failureCount;
+
+		const invalidTokens = [];
+		response.responses.forEach((item, responseIndex) => {
+			if (!item.success && [
+				'messaging/registration-token-not-registered',
+				'messaging/invalid-registration-token'
+			].includes(item.error?.code)) invalidTokens.push(batchTokens[responseIndex]);
+		});
+		if (invalidTokens.length > 0) {
+			await pool.query(
+            	`DELETE FROM student_device_tokens
+            	WHERE device_token = ANY($1::text[])`,
+            	[invalidTokens]
+            );
+		}
+	}
+	return { successCount, failureCount };
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+";
+  if (search) {
+    values.push(`%${search}%`);
+    where += ` AND (s.roll_no ILIKE $1 OR s.name ILIKE $1)`;
+  }
+
+  try {
+    const studentsResult = await pool.query(
+      `SELECT s.roll_no, s.name, s.class, s.board
+       FROM public.students s
+       ${where}
+       ORDER BY s.roll_no ASC`,
+      values
+    );
+    const students = studentsResult.rows.map(row => ({ ...row, subjects: '' }));
+    if (students.length) {
+      try {
+        const rolls = students.map(row => row.roll_no);
+        const subjectsResult = await pool.query(
+          `SELECT UPPER(TRIM(ss.roll_no)) AS roll_no,
+                  STRING_AGG(DISTINCT TRIM(sub.subject_name), ', ' ORDER BY TRIM(sub.subject_name)) AS subjects
+           FROM public.student_subjects ss
+           JOIN public.subjects sub ON sub.subject_id = ss.subject_id
+           WHERE UPPER(TRIM(ss.roll_no)) = ANY($1::text[])
+           GROUP BY UPPER(TRIM(ss.roll_no))`,
+          [rolls]
+        );
+        const subjectsByRoll = new Map(
+          subjectsResult.rows.map(row => [row.roll_no, row.subjects || ''])
+        );
+        for (const student of students) {
+          student.subjects = subjectsByRoll.get(String(student.roll_no).toUpperCase().trim()) || '';
+        }
+      } catch (subjectError) {
+        console.warn('IA student subjects unavailable for directory:', subjectError.code || subjectError.message);
+      }
+    }
+    return res.json({ students });
+  } catch (error) {
+    console.error('GET /test-batch/students-view error:', error);
+    return res.status(500).json({ error: 'Failed to fetch IA students' });
+  }
+});
+
 app.get('/students', async (req, res) => {
   const { class: className, board, subject_id } = req.query;
 
