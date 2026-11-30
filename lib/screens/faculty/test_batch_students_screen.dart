@@ -2,9 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/constants/colors.dart';
-import '../../widgets/academic_year_range_filter.dart';
 
-/// Test Batch student management for authorized Admin and Faculty users.
+/// Read-only directory of existing IA students for Test Batch.
 class TestBatchStudentsScreen extends StatefulWidget {
   final String adminId;
   const TestBatchStudentsScreen({super.key, required this.adminId});
@@ -15,24 +14,10 @@ class TestBatchStudentsScreen extends StatefulWidget {
 
 class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
   final ApiClient _api = ApiClient();
-  final _search = TextEditingController();
-  final _name = TextEditingController();
-  final _roll = TextEditingController();
-  final _className = TextEditingController();
-  final _board = TextEditingController();
-  final _subjects = TextEditingController();
-  final _password = TextEditingController();
+  final TextEditingController _search = TextEditingController();
   List<Map<String, dynamic>> _students = [];
-  List<Map<String, dynamic>> _series = [];
-  String? _seriesId;
-  String? _editingRoll;
   bool _loading = true;
-  bool _saving = false;
   String? _error;
-  int _page = 0;
-  String _academicYearFrom = '', _academicYearTo = '';
-  List<Map<String, dynamic>> get _visibleStudents => filterStudentsByAcademicYear(_students, fromYear: _academicYearFrom, toYear: _academicYearTo);
-  static const int _pageSize = 10;
 
   @override
   void initState() {
@@ -42,291 +27,262 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
 
   @override
   void dispose() {
-    _search.dispose(); _name.dispose(); _roll.dispose(); _className.dispose();
-    _board.dispose(); _subjects.dispose(); _password.dispose();
+    _search.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
-      final results = await Future.wait([
-        _api.get('/test-batch/series', queryParameters: {'adminId': widget.adminId}),
-        _api.get('/test-batch/students', queryParameters: {
-          'adminId': widget.adminId,
+      final response = await _api.get(
+        '/test-batch/students-view',
+        queryParameters: {
           if (_search.text.trim().isNotEmpty) 'search': _search.text.trim(),
-        }),
-      ]);
-      final seriesData = results[0].data;
-      final studentsData = results[1].data;
+        },
+      );
+      final data = response.data;
+      final raw = data is Map ? data['students'] : data;
+      final rows = raw is List
+          ? raw.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList()
+          : <Map<String, dynamic>>[];
       if (!mounted) return;
       setState(() {
-        final rawSeries = seriesData is Map ? seriesData['series'] : null;
-        _series = rawSeries is List
-            ? rawSeries.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
-            : [];
-        final rawStudents = studentsData is Map ? studentsData['students'] : null;
-        _students = rawStudents is List
-            ? rawStudents.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
-            : [];
-        _seriesId ??= _series.isEmpty ? null : _series.first['id']?.toString();
-        _page = 0;
+        _students = rows;
         _loading = false;
       });
     } catch (error) {
-      if (mounted) setState(() {
+      if (!mounted) return;
+      setState(() {
         _error = error.toString().replaceFirst('Exception: ', '');
         _loading = false;
       });
     }
   }
 
-  void _clearForm() {
-    _editingRoll = null;
-    _name.clear(); _roll.clear(); _className.clear(); _board.clear();
-    _subjects.clear(); _password.clear();
-    _seriesId = _series.isEmpty ? null : _series.first['id']?.toString();
-  }
-
-  void _edit(Map<String, dynamic> student) {
-    setState(() {
-      _editingRoll = student['roll_no']?.toString();
-      _roll.text = _editingRoll ?? '';
-      _name.text = student['name']?.toString() ?? '';
-      _className.text = student['class']?.toString() ?? '';
-      _board.text = student['board']?.toString() ?? '';
-      _subjects.text = student['subjects']?.toString() ?? '';
-      _seriesId = student['test_series_id']?.toString();
-      _password.clear();
-    });
-    _showForm();
-  }
-
-  Future<void> _showForm() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheetContext) => StatefulBuilder(builder: (context, setSheetState) =>
-        Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-          child: SingleChildScrollView(child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(_editingRoll == null ? 'Add Test Batch Student' : 'Edit Test Batch Student',
-                style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.primary)),
-              const SizedBox(height: 12),
-              TextField(controller: _roll, enabled: _editingRoll == null,
-                decoration: const InputDecoration(labelText: 'Roll number (IAT001)', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              TextField(controller: _name, decoration: const InputDecoration(labelText: 'Student name', border: OutlineInputBorder())),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: const ['11', '12'].contains(_className.text) ? _className.text : null,
-                decoration: const InputDecoration(labelText: 'Class', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: '11', child: Text('Class 11')),
-                  DropdownMenuItem(value: '12', child: Text('Class 12')),
-                ],
-                validator: (value) => value == null ? 'Select a class' : null,
-                onChanged: (value) {
-                  if (value != null) {
-                    _className.text = value;
-                    setSheetState(() {});
-                  }
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: const ['State Board', 'CBSE', 'ICSE', 'ISC'].contains(_board.text)
-                    ? _board.text
-                    : null,
-                decoration: const InputDecoration(labelText: 'Board', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 'State Board', child: Text('State Board')),
-                  DropdownMenuItem(value: 'CBSE', child: Text('CBSE')),
-                  DropdownMenuItem(value: 'ICSE', child: Text('ICSE')),
-                  DropdownMenuItem(value: 'ISC', child: Text('ISC')),
-                ],
-                onChanged: (value) {
-                  _board.text = value ?? '';
-                  setSheetState(() {});
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: const ['Mathematics', 'Physics', 'Both'].contains(_subjects.text)
-                    ? _subjects.text
-                    : null,
-                decoration: const InputDecoration(labelText: 'Enrolled Subjects', border: OutlineInputBorder()),
-                items: const [
-                  DropdownMenuItem(value: 'Mathematics', child: Text('Mathematics')),
-                  DropdownMenuItem(value: 'Physics', child: Text('Physics')),
-                  DropdownMenuItem(value: 'Both', child: Text('Both')),
-                ],
-                validator: (value) => value == null ? 'Select enrolled subjects' : null,
-                onChanged: (value) {
-                  _subjects.text = value ?? '';
-                  setSheetState(() {});
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                value: _series.any((s) => s['id'].toString() == _seriesId) ? _seriesId : null,
-                decoration: const InputDecoration(labelText: 'Test Series', border: OutlineInputBorder()),
-                items: _series.map((s) => DropdownMenuItem(
-                  value: s['id'].toString(), child: Text(s['name']?.toString() ?? 'Series'))).toList(),
-                onChanged: (v) => setSheetState(() => _seriesId = v),
-              ),
-              const SizedBox(height: 10),
-              TextField(controller: _password, obscureText: true,
-                decoration: const InputDecoration(labelText: 'Password (optional)', border: OutlineInputBorder())),
-              const SizedBox(height: 14),
-              FilledButton(
-                onPressed: _saving ? null : () async {
-                  if (_roll.text.trim().isEmpty || _name.text.trim().isEmpty ||
-                      _className.text.trim().isEmpty || _subjects.text.trim().isEmpty || _seriesId == null) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Roll, name, class, subjects and test series are required.')));
-                    return;
-                  }
-                  setSheetState(() {});
-                  await _save();
-                  if (mounted && _error == null) Navigator.of(sheetContext).pop();
-                },
-                child: Text(_saving ? 'Saving...' : 'Save Student'),
-              ),
-            ],
-          )),
-        )),
-    );
-  }
-
-  Future<void> _save() async {
-    setState(() { _saving = true; _error = null; });
-    try {
-      final payload = <String, dynamic>{
-        'adminId': widget.adminId,
-        'roll_no': _roll.text.trim().toUpperCase(),
-        'name': _name.text.trim(),
-        'class': _className.text.trim(),
-        'board': _board.text.trim(),
-        'subjects': _subjects.text.trim(),
-        'test_series_id': int.parse(_seriesId!),
-        if (_password.text.isNotEmpty) 'password': _password.text,
-      };
-      if (_editingRoll == null) {
-        await _api.post('/test-batch/students', data: payload);
-      } else {
-        await _api.put('/test-batch/students/${Uri.encodeComponent(_editingRoll!)}', data: payload);
-      }
-      _clearForm();
-      await _load();
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
-    } finally {
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _delete(String roll) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Delete Test Batch student?'),
-        content: Text('Delete $roll? This action cannot be undone.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Delete')),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await _api.delete('/test-batch/students/${Uri.encodeComponent(roll)}',
-        data: {'adminId': widget.adminId});
-      await _load();
-    } catch (error) {
-      if (mounted) setState(() => _error = error.toString().replaceFirst('Exception: ', ''));
-    }
+  String _value(Map<String, dynamic> student, String key) {
+    final value = student[key]?.toString().trim() ?? '';
+    return value.isEmpty || value == 'null' ? 'Not available' : value;
   }
 
   @override
   Widget build(BuildContext context) {
-    final start = _page * _pageSize;
-    final visibleStudents = _visibleStudents;
-    final pageRows = visibleStudents.skip(start).take(_pageSize).toList();
-    final pages = (visibleStudents.length / _pageSize).ceil().clamp(1, 999999);
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Test Batch Students'),
+        title: const Text('IA Students'),
         foregroundColor: AppColors.primary,
         backgroundColor: AppColors.surface,
-        actions: [IconButton(onPressed: _load, icon: const Icon(Icons.refresh))],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () { _clearForm(); _showForm(); },
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.person_add_alt_1),
-        label: const Text('Add Student'),
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
-        children: [
-          TextField(controller: _search, onSubmitted: (_) => _load(),
-            decoration: InputDecoration(
-              labelText: 'Search name or roll number',
-              border: const OutlineInputBorder(),
-              suffixIcon: IconButton(onPressed: _load, icon: const Icon(Icons.search)),
-            )),
-          if (_students.isNotEmpty) AcademicYearRangeFilter(
-            students: _students,
-            fromYear: _academicYearFrom,
-            toYear: _academicYearTo,
-            onFromChanged: (value) => setState(() { _academicYearFrom = value ?? ''; _page = 0; }),
-            onToChanged: (value) => setState(() { _academicYearTo = value ?? ''; _page = 0; }),
-          ),
-          if (_error != null) Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Text(_error!, style: const TextStyle(color: Colors.red))),
-          if (_loading) const Padding(
-            padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-          if (!_loading && visibleStudents.isEmpty)
-            const Card(child: ListTile(title: Text('No Test Batch students found.'))),
-          ...pageRows.map((student) => Card(
-            child: ListTile(
-              title: Text(student['name']?.toString() ?? '-',
-                style: const TextStyle(fontWeight: FontWeight.w800)),
-              subtitle: Text('Roll: ${student['roll_no'] ?? '-'} · Class: ${student['class'] ?? '-'}\nBoard: ${student['board'] ?? '-'} · ${student['test_series_name'] ?? '-'}'),
-              isThreeLine: true,
-              trailing: PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'edit') _edit(student);
-                  if (value == 'delete') _delete(student['roll_no'].toString());
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
-            ),
-          )),
-          if (_students.isNotEmpty) Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('Page ${_page + 1} of $pages'),
-              Row(children: [
-                IconButton(onPressed: _page > 0 ? () => setState(() => _page--) : null,
-                  icon: const Icon(Icons.chevron_left)),
-                IconButton(onPressed: _page + 1 < pages ? () => setState(() => _page++) : null,
-                  icon: const Icon(Icons.chevron_right)),
-              ]),
-            ],
+        actions: [
+          IconButton(
+            tooltip: 'Refresh students',
+            onPressed: _load,
+            icon: const Icon(Icons.refresh),
           ),
         ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _load(),
+              decoration: InputDecoration(
+                hintText: 'Search name or roll number',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: 'Search',
+                  onPressed: _load,
+                  icon: const Icon(Icons.arrow_forward),
+                ),
+                filled: true,
+                fillColor: AppColors.surface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+          ),
+          if (!_loading && _error == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_students.length} students',
+                  style: TextStyle(
+                    color: AppColors.primary.withValues(alpha: 0.72),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                    ? _StatusView(
+                        icon: Icons.cloud_off_outlined,
+                        title: 'Unable to load students',
+                        message: _error!,
+                        onRetry: _load,
+                      )
+                    : _students.isEmpty
+                        ? const _StatusView(
+                            icon: Icons.people_outline,
+                            title: 'No students found',
+                            message: 'Try another name or roll number.',
+                          )
+                        : RefreshIndicator(
+                            onRefresh: _load,
+                            child: ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                              itemCount: _students.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              itemBuilder: (context, index) {
+                                final student = _students[index];
+                                final subjects = _value(student, 'subjects');
+                                return Card(
+                                  elevation: 1,
+                                  color: AppColors.surface,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(14),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _value(student, 'name'),
+                                          style: const TextStyle(
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.primary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 5),
+                                        Text(
+                                          _value(student, 'roll_no'),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            color: AppColors.primary.withValues(alpha: 0.7),
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const Divider(height: 20),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: _Detail(
+                                                label: 'CLASS',
+                                                value: _value(student, 'class'),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: _Detail(
+                                                label: 'BOARD',
+                                                value: _value(student, 'board'),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                        const SizedBox(height: 12),
+                                        _Detail(
+                                          label: 'SUBJECTS OPTED',
+                                          value: subjects == 'Not available'
+                                              ? 'Not available'
+                                              : subjects,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Detail extends StatelessWidget {
+  final String label;
+  final String value;
+  const _Detail({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            letterSpacing: 0.8,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary.withValues(alpha: 0.55),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.primary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatusView extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String message;
+  final VoidCallback? onRetry;
+
+  const _StatusView({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 42, color: AppColors.primary.withValues(alpha: 0.5)),
+            const SizedBox(height: 12),
+            Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Text(message, textAlign: TextAlign.center),
+            if (onRetry != null) ...[
+              const SizedBox(height: 16),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Try again'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
