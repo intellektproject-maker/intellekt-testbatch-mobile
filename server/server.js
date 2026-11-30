@@ -424,134 +424,102 @@ app.put('/mobile/reset-password', async (req, res) => {
 	Supports existing IA student records in public.students.
 ========================================================= */
 app.get('/test-batch/student/:rollNo', async (req, res) => {
-	const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
-	if (!/^IA[0-9]{3,}$/.test(rollNo)) {
-		return res.status(400).json({ error: 'Invalid student roll number' });
-	}
-	try {
-		const studentResult = await pool.query(
-			`SELECT roll_no, name, class, board
-			 FROM public.students
-			 WHERE UPPER(TRIM(roll_no)) = $1
-			 LIMIT 1`,
-			[rollNo]
-		);
-		if (studentResult.rows.length === 0) {
-			return res.status(404).json({ error: 'Student not found' });
-		}
+  const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
+  if (!/^IA[0-9]{3,}$/.test(rollNo)) {
+    return res.status(400).json({ error: 'Invalid student roll number' });
+  }
 
-		const subjectsResult = await pool.query(
-			`SELECT DISTINCT LOWER(TRIM(sub.subject_name)) AS subject_name
-			 FROM public.student_subjects ss
-			 JOIN public.subjects sub ON sub.subject_id = ss.subject_id
-			 WHERE UPPER(TRIM(ss.roll_no)) = $1`,
-			[rollNo]
-		);
-		const subjects = subjectsResult.rows
-			.map((row) => String(row.subject_name || ''))
-			.filter((name) => name.includes('math') || name.includes('physics'))
-			.map((name) => name.includes('math') ? 'mathematics' : 'physics');
-		const uniqueSubjects = [...new Set(subjects)];
-		const subjectAccess = uniqueSubjects.length > 1 ? 'both' : (uniqueSubjects[0] || '');
+  try {
+    // Existing IA students are stored in public.students; do not require
+    // a separate test_batch_students row for their mobile dashboard.
+    const studentResult = await pool.query(
+      `SELECT roll_no, name, class, board
+       FROM public.students
+       WHERE UPPER(TRIM(roll_no)) = $1
+       LIMIT 1`,
+      [rollNo]
+    );
+    if (studentResult.rows.length === 0) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
 
-		const marksResult = await pool.query(
-			`SELECT m.test_code, m.marks_obtained, m.comments,
-					COALESCE(m.total_marks, t.total_marks) AS total_marks,
-					t.test_date, t.subject_id, t.chapter,
-					COALESCE(sub.subject_name,
-						CASE WHEN t.subject_id = 1 THEN 'Maths'
-							 WHEN t.subject_id = 2 THEN 'Physics'
-							 ELSE 'Archived Test' END) AS subject_name
-			 FROM public.marks m
-			 LEFT JOIN public.tests t
-			   ON UPPER(TRIM(m.test_code)) = UPPER(TRIM(t.test_code))
-			 LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
-			 WHERE UPPER(TRIM(m.roll_no)) = $1
-			 ORDER BY COALESCE(t.test_date, CURRENT_DATE) DESC, m.test_code ASC`,
-			[rollNo]
-		);
+    const student = { ...studentResult.rows[0], subjects: '' };
+    let marks = [];
+    let attendance = [];
+    let attendancePercentage = 0;
 
-		const attendanceResult = await pool.query(
-			`SELECT a.attendance_date, a.status,
-					a.updated_by AS marked_by_name,
-					r.test_code,
-					COALESCE(sub.subject_name,
-						CASE WHEN a.subject_id = 1 THEN 'Maths'
-							 WHEN a.subject_id = 2 THEN 'Physics'
-							 ELSE 'Subject' END) AS subject_name
-			 FROM public.attendance a
-			 JOIN public.test_registrations r
-			   ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(a.roll_no))
-			  AND r.writing_date::date = a.attendance_date::date
-			  AND r.subject_id = a.subject_id
-			 LEFT JOIN public.subjects sub ON sub.subject_id = a.subject_id
-			 WHERE UPPER(TRIM(a.roll_no)) = $1
-			 ORDER BY a.attendance_date DESC`,
-			[rollNo]
-		);
+    // The profile must still load if optional academic tables are not
+    // present in this newly isolated Test Batch database.
+    try {
+      const subjectsResult = await pool.query(
+        `SELECT DISTINCT LOWER(TRIM(sub.subject_name)) AS subject_name
+         FROM public.student_subjects ss
+         JOIN public.subjects sub ON sub.subject_id = ss.subject_id
+         WHERE UPPER(TRIM(ss.roll_no)) = $1`,
+        [rollNo]
+      );
+      const names = [...new Set(subjectsResult.rows
+        .map(row => String(row.subject_name || '').toLowerCase())
+        .filter(name => name.includes('math') || name.includes('physics'))
+        .map(name => name.includes('math') ? 'mathematics' : 'physics'))];
+      student.subjects = names.length > 1 ? 'both' : (names[0] || '');
+    } catch (error) {
+      console.warn('Optional student subjects unavailable:', error.code || error.message);
+    }
 
-		const attendance = attendanceResult.rows;
-		const total = attendance.length;
-		const present = attendance.filter((row) => String(row.status).toLowerCase() === 'present').length;
-		res.json({
-			student: { ...studentResult.rows[0], subjects: subjectAccess },
-			marks: marksResult.rows,
-			attendance,
-			attendancePercentage: total ? (present / total) * 100 : 0
-		});
-	} catch (err) {
-		console.error('GET /test-batch/student/:rollNo error:', err);
-		res.status(500).json({ error: 'Failed to load student Test Batch data' });
-	}
-});
+    try {
+      const result = await pool.query(
+        `SELECT m.test_code, m.marks_obtained, m.comments,
+                COALESCE(m.total_marks, t.total_marks) AS total_marks,
+                t.test_date, t.subject_id, t.chapter,
+                COALESCE(sub.subject_name,
+                  CASE WHEN t.subject_id = 1 THEN 'Maths'
+                       WHEN t.subject_id = 2 THEN 'Physics'
+                       ELSE 'Archived Test' END) AS subject_name
+         FROM public.marks m
+         LEFT JOIN public.tests t
+           ON UPPER(TRIM(m.test_code)) = UPPER(TRIM(t.test_code))
+         LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
+         WHERE UPPER(TRIM(m.roll_no)) = $1
+         ORDER BY COALESCE(t.test_date, CURRENT_DATE) DESC, m.test_code ASC`,
+        [rollNo]
+      );
+      marks = result.rows;
+    } catch (error) {
+      console.warn('Optional student marks unavailable:', error.code || error.message);
+    }
 
-app.get('/test-batch/marks/:rollNo', async (req, res) => {
-	const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
-	if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number' });
-	try {
-		const result = await pool.query(
-			`SELECT m.test_code, m.marks_obtained, m.comments,
-					COALESCE(m.total_marks, t.total_marks) AS total_marks,
-					t.test_date, t.subject_id,
-					COALESCE(sub.subject_name, CASE WHEN t.subject_id = 1 THEN 'Maths' WHEN t.subject_id = 2 THEN 'Physics' ELSE 'Archived Test' END) AS subject_name
-			 FROM public.marks m
-			 LEFT JOIN public.tests t ON UPPER(TRIM(m.test_code)) = UPPER(TRIM(t.test_code))
-			 LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
-			 WHERE UPPER(TRIM(m.roll_no)) = $1
-			 ORDER BY COALESCE(t.test_date, CURRENT_DATE) DESC, m.test_code ASC`,
-			[rollNo]
-		);
-		res.json(result.rows);
-	} catch (err) {
-		console.error('GET /test-batch/marks/:rollNo error:', err);
-		res.status(500).json({ error: 'Failed to load student Test Batch marks' });
-	}
-});
+    try {
+      const result = await pool.query(
+        `SELECT a.attendance_date, a.status,
+                a.updated_by AS marked_by_name, r.test_code,
+                COALESCE(sub.subject_name,
+                  CASE WHEN a.subject_id = 1 THEN 'Maths'
+                       WHEN a.subject_id = 2 THEN 'Physics'
+                       ELSE 'Subject' END) AS subject_name
+         FROM public.attendance a
+         JOIN public.test_registrations r
+           ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(a.roll_no))
+          AND r.writing_date::date = a.attendance_date::date
+          AND r.subject_id = a.subject_id
+         LEFT JOIN public.subjects sub ON sub.subject_id = a.subject_id
+         WHERE UPPER(TRIM(a.roll_no)) = $1
+         ORDER BY a.attendance_date DESC`,
+        [rollNo]
+      );
+      attendance = result.rows;
+      const present = attendance.filter(row =>
+        String(row.status).toLowerCase() === 'present').length;
+      attendancePercentage = attendance.length ? present / attendance.length * 100 : 0;
+    } catch (error) {
+      console.warn('Optional student attendance unavailable:', error.code || error.message);
+    }
 
-app.get('/test-batch/attendance/:rollNo', async (req, res) => {
-	const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
-	if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number' });
-	try {
-		const result = await pool.query(
-			`SELECT a.attendance_date, a.status, a.updated_by AS marked_by_name,
-					r.test_code,
-					COALESCE(sub.subject_name, CASE WHEN a.subject_id = 1 THEN 'Maths' WHEN a.subject_id = 2 THEN 'Physics' ELSE 'Subject' END) AS subject_name
-			 FROM public.attendance a
-			 JOIN public.test_registrations r
-			   ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(a.roll_no))
-			  AND r.writing_date::date = a.attendance_date::date
-			 LEFT JOIN public.subjects sub ON sub.subject_id = a.subject_id
-			 WHERE UPPER(TRIM(a.roll_no)) = $1
-			 ORDER BY a.attendance_date DESC`,
-			[rollNo]
-		);
-		const total = result.rows.length;
-		const present = result.rows.filter((row) => String(row.status).toLowerCase() === 'present').length;
-		res.json({ attendance: result.rows, attendancePercentage: total ? (present / total) * 100 : 0 });
-	} catch (err) {
-		console.error('GET /test-batch/attendance/:rollNo error:', err);
-		res.status(500).json({ error: 'Failed to load student Test Batch attendance' });
-	}
+    return res.json({ student, marks, attendance, attendancePercentage });
+  } catch (err) {
+    console.error('GET /test-batch/student/:rollNo error:', err);
+    return res.status(500).json({ error: 'Failed to load student Test Batch data' });
+  }
 });
 
 /* =========================================================
