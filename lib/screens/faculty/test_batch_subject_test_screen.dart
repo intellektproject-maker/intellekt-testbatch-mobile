@@ -1,0 +1,498 @@
+import 'package:flutter/material.dart';
+
+import '../../core/api/api_client.dart';
+import '../../core/constants/colors.dart';
+
+class TestBatchSubjectTestScreen extends StatefulWidget {
+  final ApiClient api;
+  final String adminId;
+  const TestBatchSubjectTestScreen({
+    super.key,
+    required this.api,
+    required this.adminId,
+  });
+
+  @override
+  State<TestBatchSubjectTestScreen> createState() =>
+      _TestBatchSubjectTestScreenState();
+}
+
+class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs;
+  final _formKey = GlobalKey<FormState>();
+  final _code = TextEditingController();
+  final _marks = TextEditingController();
+  final _className = TextEditingController();
+  final _board = TextEditingController();
+  final _portion = TextEditingController();
+  final _durationHours = TextEditingController();
+
+  String? _subject;
+  String? _editingCode;
+  DateTimeRange? _dateRange;
+  List<Map<String, dynamic>> _postedTests = [];
+  bool _loadingTests = false;
+  bool _saving = false;
+  String? _error;
+  String? _message;
+  bool _subjectPrompted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 2, vsync: this);
+    _loadPostedTests();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _chooseSubject();
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    for (final controller in [
+      _code, _marks, _className, _board, _portion, _durationHours,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _chooseSubject() async {
+    if (_subjectPrompted) return;
+    _subjectPrompted = true;
+    final selected = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Select test subject'),
+        content: const Text('Choose Mathematics or Physics to continue posting a test.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'Mathematics'),
+            child: const Text('Mathematics'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'Physics'),
+            child: const Text('Physics'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (selected != null) {
+      setState(() {
+        _subject = selected;
+        _error = null;
+      });
+    }
+  }
+
+  String _date(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  String _dateLabel(DateTime? value) {
+    if (value == null) return 'Choose date';
+    return '${value.day.toString().padLeft(2, '0')}/'
+        '${value.month.toString().padLeft(2, '0')}/${value.year}';
+  }
+
+  String _display(dynamic value) {
+    if (value == null || value.toString().trim().isEmpty) return '-';
+    return value.toString();
+  }
+
+  Future<void> _pickDateRange() async {
+    final now = DateTime.now();
+    final initial = _dateRange ?? DateTimeRange(
+      start: DateTime(now.year, now.month, now.day),
+      end: DateTime(now.year, now.month, now.day).add(const Duration(days: 7)),
+    );
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDateRange: initial,
+      helpText: 'Mathematics test date range',
+      saveText: 'Set range',
+    );
+    if (picked != null && mounted) setState(() => _dateRange = picked);
+  }
+
+  void _startNewTest() {
+    setState(() {
+      _editingCode = null;
+      _code.clear();
+      _marks.clear();
+      _className.clear();
+      _board.clear();
+      _portion.clear();
+      _durationHours.clear();
+      _dateRange = null;
+      _message = null;
+      _error = null;
+    });
+  }
+
+  void _editTest(Map<String, dynamic> test) {
+    final subject = _display(test['subject_name']);
+    setState(() {
+      _editingCode = _display(test['test_code']);
+      _subject = subject;
+      _code.text = _display(test['test_code']) == '-' ? '' : _display(test['test_code']);
+      _marks.text = _display(test['total_marks']) == '-' ? '' : _display(test['total_marks']);
+      _className.text = _display(test['class']) == '-' ? '' : _display(test['class']);
+      _board.text = _display(test['board']) == '-' ? '' : _display(test['board']);
+      _portion.text = _display(test['portion']) == '-' ? '' : _display(test['portion']);
+      _durationHours.text = _display(test['duration_hours']) == '-' ? '' : _display(test['duration_hours']);
+      final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
+      final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
+      _dateRange = from != null && to != null ? DateTimeRange(start: from, end: to) : null;
+      _error = null;
+      _message = null;
+    });
+    _tabs.animateTo(0);
+  }
+
+  Future<void> _saveTest() async {
+    if (_subject == null) {
+      await _chooseSubject();
+      if (_subject == null) return;
+    }
+    if (!_formKey.currentState!.validate()) return;
+    if (_subject == 'Mathematics' && _dateRange == null) {
+      setState(() => _error = 'Choose the Mathematics test date range.');
+      return;
+    }
+    final marks = num.tryParse(_marks.text.trim());
+    final hours = num.tryParse(_durationHours.text.trim());
+    if (marks == null || marks <= 0 || hours == null || hours <= 0) {
+      setState(() => _error = 'Marks and duration must be positive numbers.');
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+      _message = null;
+    });
+    final payload = <String, dynamic>{
+      'adminId': widget.adminId,
+      'test_code': _code.text.trim().toUpperCase(),
+      'subject': _subject,
+      'total_marks': marks,
+      'class': _className.text.trim(),
+      'board': _board.text.trim(),
+      'portions': _portion.text.trim(),
+      'duration_hours': hours,
+      'test_date_from': _subject == 'Mathematics' ? _date(_dateRange!.start) : null,
+      'test_date_to': _subject == 'Mathematics' ? _date(_dateRange!.end) : null,
+    };
+
+    try {
+      final response = _editingCode == null
+          ? await widget.api.post('/test-batch/subject-tests', data: payload)
+          : await widget.api.put(
+              '/test-batch/subject-tests/${Uri.encodeComponent(_editingCode!)}',
+              data: payload,
+            );
+      if (!mounted) return;
+      final responseMessage = response.data is Map
+          ? response.data['message']?.toString()
+          : null;
+      setState(() => _message = responseMessage ??
+          (_editingCode == null ? 'Test posted successfully.' : 'Test updated successfully.'));
+      _startNewTest();
+      await _loadPostedTests();
+      _tabs.animateTo(1);
+    } catch (error) {
+      if (!mounted) return;
+      final detail = error is dynamic && error.response?.data is Map
+          ? error.response.data['error']?.toString()
+          : null;
+      setState(() => _error = detail ?? error.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _loadPostedTests() async {
+    setState(() => _loadingTests = true);
+    try {
+      final response = await widget.api.get('/test-batch/subject-tests');
+      final raw = response.data is Map ? response.data['tests'] : response.data;
+      final tests = raw is List
+          ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
+          : <Map<String, dynamic>>[];
+      if (!mounted) return;
+      setState(() {
+        _postedTests = tests;
+        _loadingTests = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingTests = false;
+        _error = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Widget _textField({
+    required TextEditingController controller,
+    required String label,
+    String? Function(String?)? validator,
+    TextInputType? keyboardType,
+    bool enabled = true,
+    TextCapitalization capitalization = TextCapitalization.none,
+    int maxLines = 1,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: controller,
+        enabled: enabled,
+        keyboardType: keyboardType,
+        textCapitalization: capitalization,
+        maxLines: maxLines,
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          filled: true,
+          fillColor: AppColors.surface,
+        ),
+        validator: validator ?? (value) =>
+            value == null || value.trim().isEmpty ? 'Required' : null,
+      ),
+    );
+  }
+
+  Widget _createForm() {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          color: AppColors.surface,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Test details',
+                          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.primary),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _chooseSubject,
+                        child: Text(_subject ?? 'Choose subject'),
+                      ),
+                    ],
+                  ),
+                  if (_subject != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary.withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text('Subject: $_subject', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
+                    ),
+                  _textField(
+                    controller: _code,
+                    label: 'Unique test code',
+                    enabled: _editingCode == null,
+                    capitalization: TextCapitalization.characters,
+                  ),
+                  _textField(
+                    controller: _marks,
+                    label: 'Total marks',
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    validator: (value) {
+                      final number = num.tryParse(value?.trim() ?? '');
+                      return number == null || number <= 0 ? 'Enter valid total marks' : null;
+                    },
+                  ),
+                  _textField(
+                    controller: _className,
+                    label: 'Class',
+                    keyboardType: TextInputType.text,
+                  ),
+                  _textField(
+                    controller: _board,
+                    label: 'Board',
+                    keyboardType: TextInputType.text,
+                  ),
+                  _textField(
+                    controller: _portion,
+                    label: 'Portions',
+                    maxLines: 3,
+                  ),
+                  _textField(
+                    controller: _durationHours,
+                    label: 'Duration (hours)',
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    validator: (value) {
+                      final number = num.tryParse(value?.trim() ?? '');
+                      return number == null || number <= 0 ? 'Enter duration in hours' : null;
+                    },
+                  ),
+                  if (_subject == 'Mathematics') ...[
+                    OutlinedButton.icon(
+                      onPressed: _pickDateRange,
+                      icon: const Icon(Icons.date_range_outlined),
+                      label: Text(_dateRange == null
+                          ? 'Choose test date range (From - To)'
+                          : '${_dateLabel(_dateRange!.start)} - ${_dateLabel(_dateRange!.end)}'),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (_subject == 'Physics')
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 10),
+                      child: Text('Physics tests do not require a date range. Students choose a date when registering.'),
+                    ),
+                  if (_error != null) _notice(_error!, true),
+                  if (_message != null) _notice(_message!, false),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _saveTest,
+                    icon: _saving
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : Icon(_editingCode == null ? Icons.publish_outlined : Icons.save_outlined),
+                    label: Text(_saving ? 'Saving...' : _editingCode == null ? 'Post Test' : 'Save Changes'),
+                  ),
+                  if (_editingCode != null)
+                    TextButton(
+                      onPressed: _startNewTest,
+                      child: const Text('Cancel edit'),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _postedTests() {
+    if (_loadingTests) return const Center(child: CircularProgressIndicator());
+    if (_postedTests.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _loadPostedTests,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(28),
+          children: const [
+            SizedBox(height: 100),
+            Icon(Icons.event_note_outlined, size: 44, color: AppColors.primary),
+            SizedBox(height: 12),
+            Text('No subject-based tests posted yet.', textAlign: TextAlign.center),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadPostedTests,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: _postedTests.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final test = _postedTests[index];
+          final subject = _display(test['subject_name']);
+          final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
+          final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
+          return Card(
+            color: AppColors.surface,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _display(test['test_code']),
+                          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.primary),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _editTest(test),
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        label: const Text('Edit'),
+                      ),
+                    ],
+                  ),
+                  Text(subject, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  _detail('Class / Board', '${_display(test['class'])} • ${_display(test['board'])}'),
+                  _detail('Total marks', _display(test['total_marks'])),
+                  _detail('Duration', '${_display(test['duration_hours'])} hours'),
+                  _detail('Portions', _display(test['portion'])),
+                  if (subject == 'Mathematics')
+                    _detail('Date range', '${_dateLabel(from)} - ${_dateLabel(to)}'),
+                  _detail('Registrations', _display(test['registration_count'])),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _detail(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Text.rich(TextSpan(children: [
+          TextSpan(text: '$label: ', style: const TextStyle(fontWeight: FontWeight.w700)),
+          TextSpan(text: value),
+        ])),
+      );
+
+  Widget _notice(String message, bool isError) => Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: isError ? Colors.red.withValues(alpha: 0.08) : Colors.green.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(message, style: TextStyle(color: isError ? Colors.red.shade700 : Colors.green.shade700)),
+      );
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          Material(
+            color: AppColors.surface,
+            child: TabBar(
+              controller: _tabs,
+              labelColor: AppColors.primary,
+              unselectedLabelColor: AppColors.textSecondary,
+              indicatorColor: AppColors.primary,
+              tabs: const [
+                Tab(icon: Icon(Icons.post_add_outlined), text: 'Post Test'),
+                Tab(icon: Icon(Icons.view_list_outlined), text: 'Posted Tests'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              children: [_createForm(), _postedTests()],
+            ),
+          ),
+        ],
+      );
+}
