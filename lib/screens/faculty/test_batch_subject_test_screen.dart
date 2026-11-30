@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
@@ -203,15 +204,16 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final responseMessage = response.data is Map
           ? response.data['message']?.toString()
           : null;
-      setState(() => _message = responseMessage ??
-          (_editingCode == null ? 'Test posted successfully.' : 'Test updated successfully.'));
+      final successText = responseMessage ??
+          (_editingCode == null ? 'Test posted successfully.' : 'Test updated successfully.');
       _startNewTest();
+      setState(() => _message = successText);
       await _loadPostedTests();
       _tabs.animateTo(1);
     } catch (error) {
       if (!mounted) return;
-      final detail = error is dynamic && error.response?.data is Map
-          ? error.response.data['error']?.toString()
+      final detail = error is DioException && error.response?.data is Map
+          ? error.response?.data['error']?.toString()
           : null;
       setState(() => _error = detail ?? error.toString().replaceFirst('Exception: ', ''));
     } finally {
@@ -222,7 +224,10 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   Future<void> _loadPostedTests() async {
     setState(() => _loadingTests = true);
     try {
-      final response = await widget.api.get('/test-batch/subject-tests');
+      final response = await widget.api.get(
+        '/test-batch/subject-tests',
+        queryParameters: {'adminId': widget.adminId},
+      );
       final raw = response.data is Map ? response.data['tests'] : response.data;
       final tests = raw is List
           ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
