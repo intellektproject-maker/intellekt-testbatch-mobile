@@ -29,9 +29,8 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
   String? _error;
   bool get _testBatch => (widget.enquiry['batch'] ?? 'Regular Batch').toString().toLowerCase() == 'test batch';
   List<Map<String, dynamic>> _subjects = [];
-  List<Map<String, dynamic>> _series = [];
   List<int> _selectedSubjectIds = [];
-  String? _subjectChoice, _seriesId;
+  String? _subjectChoice;
   String? _testWritingDay;
   String _board = '', _batch = 'Regular Batch';
   String? _lastRollNumber;
@@ -91,7 +90,6 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
     },
     'selected_subject_ids': _selectedSubjectIds,
     'subject_choice': _subjectChoice,
-    'series_id': _seriesId,
     'test_writing_day': _testWritingDay,
   };
 
@@ -156,10 +154,6 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
             .whereType<int>().toList();
       }
       _subjectChoice = draft['subject_choice']?.toString();
-      final savedSeriesId = draft['series_id']?.toString();
-      _seriesId = _series.any((series) => series['id'].toString() == savedSeriesId)
-          ? savedSeriesId
-          : (_series.isEmpty ? null : _series.first['id']?.toString());
       _testWritingDay = draft['test_writing_day']?.toString();
     } catch (_) {
       // A failed draft fetch should not prevent a fresh admission form opening.
@@ -188,12 +182,6 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
       _field('academic_year_to').text = (enquiry['academic_year_to'] ?? '').toString();
 
       if (_testBatch) {
-        final seriesResponse = await _api.get('/test-batch/series', queryParameters: {'adminId': widget.adminId});
-        final data = seriesResponse.data;
-        _series = data is Map && data['series'] is List
-            ? (data['series'] as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList()
-            : [];
-        _seriesId = _series.isEmpty ? null : _series.first['id']?.toString();
         final wanted = (enquiry['subjects'] ?? '').toString().toLowerCase();
         _subjectChoice = wanted.contains('both') ? 'Both' : wanted.contains('phys') ? 'Physics' : wanted.contains('math') ? 'Mathematics' : null;
         final next = await _api.get('/test-batch/students/next-roll', queryParameters: {'adminId': widget.adminId});
@@ -279,8 +267,8 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_testBatch && (_seriesId == null || _subjectChoice == null)) {
-      setState(() => _error = 'Select a test series and at least one subject.');
+    if (_testBatch && _subjectChoice == null) {
+      setState(() => _error = 'Select at least one subject.');
       return;
     }
     if (!_testBatch && _selectedSubjectIds.isEmpty) {
@@ -330,7 +318,6 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
           'adminId': widget.adminId,
           'roll_no': _field('roll_no').text.trim().toUpperCase(),
           'reference': (widget.enquiry['reference'] ?? '').toString(),
-          'test_series_id': int.parse(_seriesId!),
           'subjects': _subjectChoice,
         });
       } else {
@@ -415,13 +402,6 @@ class _EnquiryAdmissionScreenState extends State<EnquiryAdmissionScreen> with Wi
             _input('academic_year_from', 'Academic Year From', keyboard: TextInputType.number),
             _input('academic_year_to', 'Academic Year To', keyboard: TextInputType.number),
             if (_testBatch) ...[
-              DropdownButtonFormField<String>(
-                value: _seriesId,
-                decoration: const InputDecoration(labelText: 'Test Series', border: OutlineInputBorder()),
-                items: _series.map((s) => DropdownMenuItem(value: s['id'].toString(), child: Text(s['name']?.toString() ?? 'Series'))).toList(),
-                onChanged: (v) { setState(() => _seriesId = v); _scheduleDraftSave(); },
-              ),
-              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: _subjectChoice,
                 decoration: const InputDecoration(labelText: 'Subjects', border: OutlineInputBorder()),
