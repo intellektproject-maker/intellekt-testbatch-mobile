@@ -393,7 +393,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     );
   }
 
-  Widget _postedTests() {
+  Widget _postedTestsTab() {
     if (_loadingTests) return const Center(child: CircularProgressIndicator());
     if (_postedTests.isEmpty) {
       return RefreshIndicator(
@@ -498,7 +498,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
           Expanded(
             child: TabBarView(
               controller: _tabs,
-              children: [_createForm(), _postedTests()],
+              children: [_createForm(), _postedTestsTab()],
             ),
           ),
         ],
