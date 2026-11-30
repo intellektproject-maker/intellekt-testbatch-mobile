@@ -522,6 +522,56 @@ app.get('/test-batch/student/:rollNo', async (req, res) => {
   }
 });
 
+app.get('/test-batch/marks/:rollNo', async (req, res) => {
+	const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
+	if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number' });
+	try {
+		const result = await pool.query(
+			`SELECT m.test_code, m.marks_obtained, m.comments,
+					COALESCE(m.total_marks, t.total_marks) AS total_marks,
+					t.test_date, t.subject_id,
+					COALESCE(sub.subject_name, CASE WHEN t.subject_id = 1 THEN 'Maths' WHEN t.subject_id = 2 THEN 'Physics' ELSE 'Archived Test' END) AS subject_name
+			 FROM public.marks m
+			 LEFT JOIN public.tests t ON UPPER(TRIM(m.test_code)) = UPPER(TRIM(t.test_code))
+			 LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
+			 WHERE UPPER(TRIM(m.roll_no)) = $1
+			 ORDER BY COALESCE(t.test_date, CURRENT_DATE) DESC, m.test_code ASC`,
+			[rollNo]
+		);
+		res.json(result.rows);
+	} catch (err) {
+		console.error('GET /test-batch/marks/:rollNo error:', err);
+		res.status(500).json({ error: 'Failed to load student Test Batch marks' });
+	}
+});
+
+app.get('/test-batch/attendance/:rollNo', async (req, res) => {
+	const rollNo = String(req.params.rollNo || '').toUpperCase().trim();
+	if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number' });
+	try {
+		const result = await pool.query(
+			`SELECT a.attendance_date, a.status, a.updated_by AS marked_by_name,
+					r.test_code,
+					COALESCE(sub.subject_name, CASE WHEN a.subject_id = 1 THEN 'Maths' WHEN a.subject_id = 2 THEN 'Physics' ELSE 'Subject' END) AS subject_name
+			 FROM public.attendance a
+			 JOIN public.test_registrations r
+			   ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(a.roll_no))
+			  AND r.writing_date::date = a.attendance_date::date
+			 LEFT JOIN public.subjects sub ON sub.subject_id = a.subject_id
+			 WHERE UPPER(TRIM(a.roll_no)) = $1
+			 ORDER BY a.attendance_date DESC`,
+			[rollNo]
+		);
+		const total = result.rows.length;
+		const present = result.rows.filter((row) => String(row.status).toLowerCase() === 'present').length;
+		res.json({ attendance: result.rows, attendancePercentage: total ? (present / total) * 100 : 0 });
+	} catch (err) {
+		console.error('GET /test-batch/attendance/:rollNo error:', err);
+		res.status(500).json({ error: 'Failed to load student Test Batch attendance' });
+	}
+});
+
+
 /* =========================================================
 	TEST BATCH REGISTRATION (IA STUDENTS)
 	Uses the existing tests and test_registrations tables.
