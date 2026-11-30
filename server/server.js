@@ -635,16 +635,6 @@ app.post('/test-batch/register-test-slot', async (req, res) => {
 			return res.status(403).json({ error: 'This test does not match the student class and board' });
 		}
 
-		const subjectResult = await client.query(
-			`SELECT 1 FROM public.student_subjects
-			 WHERE UPPER(TRIM(roll_no)) = $1 AND subject_id = $2 LIMIT 1`,
-			[rollNo, test.subject_id]
-		);
-		if (!subjectResult.rows.length) {
-			await client.query('ROLLBACK');
-			return res.status(403).json({ error: 'You are not enrolled for this test subject' });
-		}
-
 		const registrationEnd = test.registration_end_date ? new Date(test.registration_end_date) : null;
 		if (registrationEnd) {
 			registrationEnd.setUTCHours(0, 0, 0, 0);
@@ -838,12 +828,9 @@ app.get('/test-schedule/:roll', async (req, res) => {
 	r.slot_end,
 	r.writing_date
 			FROM students s
-			JOIN student_subjects ss
-				ON UPPER(TRIM(ss.roll_no)) = UPPER(TRIM(s.roll_no))
 			JOIN tests t
 				ON TRIM(t.class) = TRIM(s.class)
 				AND UPPER(TRIM(t.board)) = UPPER(TRIM(s.board))
-				AND t.subject_id = ss.subject_id
 			LEFT JOIN subjects sub
 				ON sub.subject_id = t.subject_id
 			LEFT JOIN test_registrations r
