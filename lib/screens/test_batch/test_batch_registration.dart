@@ -136,6 +136,10 @@ class _TestBatchRegistrationScreenState
       _tests.where((test) => _matchesSubject(test, subject)).toList();
 
   Future<void> _startRegistration(Map<String, dynamic> test) async {
+    if (test['new_rule'] == true) {
+      await _startSubjectRegistration(test);
+      return;
+    }
     final openDate = _dateOnly(test['application_open_date']);
     final closeDate = _dateOnly(test['application_close_date']);
 
@@ -323,6 +327,97 @@ class _TestBatchRegistrationScreenState
         );
       },
     );
+  }
+
+  Future<void> _startSubjectRegistration(Map<String, dynamic> test) async {
+    final subject = (test['subject_name'] ?? '').toString().trim();
+    final isMath = subject.toLowerCase().contains('math');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    DateTime firstDate = today;
+    DateTime lastDate = DateTime(2100, 12, 31);
+
+    if (isMath) {
+      final from = _dateOnly(test['test_date_from']);
+      final to = _dateOnly(test['test_date_to']);
+      if (from == null || to == null || to.isBefore(from)) {
+        _showMessage('Mathematics test date range is not configured correctly.', isError: true);
+        return;
+      }
+      firstDate = from;
+      lastDate = to;
+    }
+
+    final rawBooked = test['booked_dates'];
+    final bookedDates = rawBooked is List
+        ? rawBooked.map((value) => value.toString().substring(0, 10)).toSet()
+        : <String>{};
+
+    String key(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
+    DateTime? firstAvailable;
+    var candidate = firstDate;
+    while (!candidate.isAfter(lastDate)) {
+      if (!bookedDates.contains(key(candidate))) {
+        firstAvailable = candidate;
+        break;
+      }
+      candidate = candidate.add(const Duration(days: 1));
+    }
+    if (firstAvailable == null) {
+      _showMessage('All dates in this test range are already booked by you.', isError: true);
+      return;
+    }
+
+    final picked = await showDatePicker(
+      context: context,
+      firstDate: firstDate,
+      lastDate: lastDate,
+      initialDate: firstAvailable,
+      helpText: isMath ? 'Choose Mathematics test date' : 'Choose Physics test date',
+      selectableDayPredicate: (date) => !bookedDates.contains(key(date)),
+    );
+    if (picked == null) return;
+
+    final selectedDate = DateTime(picked.year, picked.month, picked.day);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Confirm registration'),
+        content: Text(
+          '${test['test_code']}\n$subject\n${DateFormat('EEEE, dd MMM yyyy').format(selectedDate)}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Register'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final code = test['test_code']?.toString() ?? '';
+    if (code.isEmpty) return;
+    setState(() => _registeringCode = code);
+    try {
+      await TestBatchRegistrationService.registerSubjectTest(
+        rollNo: widget.rollNo,
+        testCode: code,
+        testDate: key(selectedDate),
+      );
+      if (!mounted) return;
+      _showMessage('Test registration completed successfully.');
+      await _loadTests();
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage(error.toString().replaceFirst('Exception: ', ''), isError: true);
+    } finally {
+      if (mounted) setState(() => _registeringCode = null);
+    }
   }
 
   int? _timeToMinutes(dynamic value) {
@@ -655,12 +750,19 @@ class _TestBatchRegistrationScreenState
     final portion = test['portion']?.toString() ?? '';
     final chapter = test['chapter']?.toString() ?? '';
 
+    final isNewRule = test['new_rule'] == true;
+    final durationHours = test['duration_hours']?.toString();
     final details = <String>[
       'Marks: $marks',
-      'Duration: $duration minutes',
+      'Duration: ${isNewRule && durationHours != null ? durationHours + ' hours' : duration + ' minutes'}',
       if (portion.isNotEmpty) 'Portion: $portion',
       if (chapter.isNotEmpty) 'Chapter: $chapter',
-      'Registration: ${_formatDate(test['application_open_date'])} - ${_formatDate(test['application_close_date'])}',
+      if (isNewRule && subject.toLowerCase().contains('math'))
+        'Test date range: ${_formatDate(test['test_date_from'])} - ${_formatDate(test['test_date_to'])}'
+      else if (isNewRule)
+        'Registration: Available anytime',
+      if (!isNewRule)
+        'Registration: ${_formatDate(test['application_open_date'])} - ${_formatDate(test['application_close_date'])}',
     ];
 
     if (registered) {
