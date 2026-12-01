@@ -223,7 +223,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
           : null;
       final notFound = error is DioException && error.response?.statusCode == 404;
       setState(() => _error = notFound
-          ? 'The backend returned 404 for the Post Test endpoint. Deploy the dashboard backend test branch that includes /test-batch/subject-tests, then verify API_BASE_URL points to that backend.'
+          ? 'The independent Test Batch backend does not have this route yet. Redeploy this project's own server service and verify API_BASE_URL points to its public backend domain.'
           : detail ?? error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _saving = false);
