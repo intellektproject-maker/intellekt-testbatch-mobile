@@ -1,4 +1,5 @@
 const TABLE = 'public.tests';
+const REG_TABLE = 'public.test_batch_subject_test_registrations';
 
 function normalizeSubject(value) {
   const raw = String(value ?? '').trim();
@@ -41,6 +42,23 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ${REG_TABLE} (
+      id BIGSERIAL PRIMARY KEY,
+      roll_no VARCHAR(64) NOT NULL,
+      test_code VARCHAR(64) NOT NULL REFERENCES ${TABLE}(test_code) ON DELETE CASCADE,
+      test_date DATE NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_subject_reg_student_test
+      ON ${REG_TABLE} (UPPER(TRIM(roll_no)), UPPER(TRIM(test_code)))
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_subject_reg_student_date
+      ON ${REG_TABLE} (UPPER(TRIM(roll_no)), test_date)
+  `);
 }
 
 function registerTestBatchSubjectTestRoutes(app, pool) {
@@ -66,6 +84,178 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     } catch (error) {
       console.error('GET /test-batch/subject-tests error:', error);
       res.status(500).json({ error: 'Unable to load posted subject tests.' });
+    }
+  });
+
+
+  // Student-facing list: only subject-based tests matching the student's class and board.
+  app.get('/test-batch/subject-tests/student/:rollNo', async (req, res) => {
+    const rollNo = String(req.params.rollNo || '').trim().toUpperCase();
+    if (!/^IA[0-9]{3,}$/.test(rollNo)) {
+      return res.status(400).json({ error: 'Invalid student roll number.' });
+    }
+
+    try {
+      const studentResult = await pool.query(
+        \`SELECT roll_no, class, board
+         FROM public.students
+         WHERE UPPER(TRIM(roll_no)) = $1
+         LIMIT 1\`,
+        [rollNo]
+      );
+      if (!studentResult.rows.length) {
+        return res.status(404).json({ error: 'Student not found.' });
+      }
+      const student = studentResult.rows[0];
+
+      const result = await pool.query(
+        \`SELECT t.test_code,
+                COALESCE(NULLIF(TRIM(s.subject_name), ''),
+                  CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                       WHEN t.subject_id = 2 THEN 'Physics'
+                       ELSE 'Subject ' || t.subject_id::TEXT END) AS subject_name,
+                t.total_marks, t.class, t.board, t.portion, t.chapter,
+                t.duration_minutes,
+                COALESCE(t.duration_hours, t.duration_minutes / 60.0) AS duration_hours,
+                TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date,
+                TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
+                TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
+                (r.id IS NOT NULL) AS is_registered,
+                TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_test_date,
+                COALESCE((
+                  SELECT JSON_AGG(TO_CHAR(booked.test_date, 'YYYY-MM-DD')
+                                 ORDER BY booked.test_date)
+                  FROM \${REG_TABLE} booked
+                  WHERE UPPER(TRIM(booked.roll_no)) = $1
+                ), '[]'::json) AS booked_dates
+         FROM \${TABLE} t
+         LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
+         LEFT JOIN \${REG_TABLE} r
+           ON UPPER(TRIM(r.roll_no)) = $1
+          AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
+         WHERE t.subject_based_flow = TRUE
+           AND TRIM(t.class) = TRIM($2)
+           AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
+         ORDER BY t.created_at DESC, t.test_code ASC\`,
+        [rollNo, student.class, student.board]
+      );
+      return res.json({ tests: result.rows });
+    } catch (error) {
+      console.error('GET /test-batch/subject-tests/student/:rollNo error:', error);
+      return res.status(500).json({ error: 'Unable to load available subject-based tests.' });
+    }
+  });
+
+  // Student registration for a single subject test/date.
+  app.post('/test-batch/subject-tests/:testCode/register', async (req, res) => {
+    const rollNo = String(req.body?.roll_no || '').trim().toUpperCase();
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    const testDate = String(req.body?.test_date || '').trim();
+
+    if (!/^IA[0-9]{3,}$/.test(rollNo)) {
+      return res.status(400).json({ error: 'Invalid student roll number.' });
+    }
+    if (!testCode) {
+      return res.status(400).json({ error: 'Test code is required.' });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate)) {
+      return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
+    }
+    const parsedDate = new Date(\`\${testDate}T00:00:00.000Z\`);
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== testDate) {
+      return res.status(400).json({ error: 'The selected test date is invalid.' });
+    }
+
+    try {
+      const studentResult = await pool.query(
+        \`SELECT roll_no, class, board
+         FROM public.students
+         WHERE UPPER(TRIM(roll_no)) = $1
+         LIMIT 1\`,
+        [rollNo]
+      );
+      if (!studentResult.rows.length) {
+        return res.status(404).json({ error: 'Student not found.' });
+      }
+      const student = studentResult.rows[0];
+
+      const testResult = await pool.query(
+        \`SELECT t.test_code, t.class, t.board, t.subject_id,
+                t.test_date_from, t.test_date_to,
+                COALESCE(NULLIF(TRIM(s.subject_name), ''),
+                  CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                       WHEN t.subject_id = 2 THEN 'Physics'
+                       ELSE 'Subject ' || t.subject_id::TEXT END) AS subject_name
+         FROM \${TABLE} t
+         LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
+         WHERE UPPER(TRIM(t.test_code)) = $1
+           AND t.subject_based_flow = TRUE
+           AND TRIM(t.class) = TRIM($2)
+           AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
+         LIMIT 1\`,
+        [testCode, student.class, student.board]
+      );
+      if (!testResult.rows.length) {
+        return res.status(404).json({ error: 'This test is not available for your class and board.' });
+      }
+      const test = testResult.rows[0];
+      const subject = normalizeSubject(test.subject_name);
+
+      if (subject === 'Mathematics') {
+        const from = test.test_date_from ? String(test.test_date_from).slice(0, 10) : '';
+        const to = test.test_date_to ? String(test.test_date_to).slice(0, 10) : '';
+        if (!from || !to || testDate < from || testDate > to) {
+          return res.status(400).json({ error: 'Choose a date within the Mathematics test date range.' });
+        }
+      } else if (subject === 'Physics') {
+        const dateCheck = await pool.query(
+          \`SELECT $1::date < CURRENT_DATE AS is_past\`,
+          [testDate]
+        );
+        if (dateCheck.rows[0]?.is_past) {
+          return res.status(400).json({ error: 'Physics test date cannot be in the past.' });
+        }
+      } else {
+        return res.status(400).json({ error: 'Only Mathematics and Physics subject tests can be registered.' });
+      }
+
+      const duplicateTest = await pool.query(
+        \`SELECT 1 FROM \${REG_TABLE}
+         WHERE UPPER(TRIM(roll_no)) = $1
+           AND UPPER(TRIM(test_code)) = $2
+         LIMIT 1\`,
+        [rollNo, testCode]
+      );
+      if (duplicateTest.rows.length) {
+        return res.status(409).json({ error: 'You are already registered for this test.' });
+      }
+
+      const duplicateDate = await pool.query(
+        \`SELECT 1 FROM \${REG_TABLE}
+         WHERE UPPER(TRIM(roll_no)) = $1 AND test_date = $2::date
+         LIMIT 1\`,
+        [rollNo, testDate]
+      );
+      if (duplicateDate.rows.length) {
+        return res.status(409).json({ error: 'You already have another test registered on this date. Please choose another date.' });
+      }
+
+      const registration = await pool.query(
+        \`INSERT INTO \${REG_TABLE} (roll_no, test_code, test_date)
+         VALUES ($1, $2, $3::date)
+         RETURNING id, roll_no, test_code, TO_CHAR(test_date, 'YYYY-MM-DD') AS test_date, created_at\`,
+        [rollNo, testCode, testDate]
+      );
+      return res.status(201).json({
+        message: 'Test registration completed successfully.',
+        registration: registration.rows[0]
+      });
+    } catch (error) {
+      if (error.code === '23505') {
+        return res.status(409).json({ error: 'You already have a registration for this test or date.' });
+      }
+      console.error('POST /test-batch/subject-tests/:testCode/register error:', error);
+      return res.status(500).json({ error: 'Unable to register for this test.' });
     }
   });
 
