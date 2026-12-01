@@ -2,12 +2,14 @@ const express = require('express');
 require('./faculty-device-token-routes');
 const cors = require('cors');
 const pool = require('./db');
+const { ensureTestBatchSubjectTestsTable, registerTestBatchSubjectTestRoutes } = require('./test_batch_subject_test_routes');
 const registerRecordEditRoutes = require('./record_edit_requests');
 const crypto = require("node:crypto");
 const admin = require('firebase-admin');
 const { createNotificationWorker } = require('./app-notification-worker');
 const { createFacultyNotification } = require('./faculty-notification-service');
 const app = express();
+registerTestBatchSubjectTestRoutes(app, pool);
 
 let firebaseMessaging = null;
 
@@ -4887,6 +4889,7 @@ async function ensureFacultyNotificationTaskIdColumn() {
 
 async function startServer() {
 	await ensureFacultyNotificationTaskIdColumn();
+	await ensureTestBatchSubjectTestsTable(pool);
 	await ensureStudentDeviceTokensTable();
 	notificationWorker = createNotificationWorker({
 		pool,
