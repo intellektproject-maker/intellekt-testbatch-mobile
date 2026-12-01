@@ -189,12 +189,19 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     final payload = <String, dynamic>{
       'adminId': widget.adminId,
       'test_code': _code.text.trim().toUpperCase(),
+      // Send explicit aliases so the independent API can accept either
+      // subject/class naming convention without relying on dashboard fields.
       'subject': _subject,
+      'subject_name': _subject,
+      'selected_subject': _subject,
       'total_marks': marks,
       'class': _className.text.trim(),
+      'class_name': _className.text.trim(),
       'board': _board.text.trim(),
       'portions': _portion.text.trim(),
+      'portion': _portion.text.trim(),
       'duration_hours': hours,
+      'durationHours': hours,
       'test_date_from': _subject == 'Mathematics' ? _date(_dateRange!.start) : null,
       'test_date_to': _subject == 'Mathematics' ? _date(_dateRange!.end) : null,
     };
