@@ -625,12 +625,8 @@ class _TestBatchRegistrationScreenState
   }
 
   Widget _subjectSelection() {
-    // The backend already filters posted tests using the student's registered
-    // subject(s). Build the subject selector from those eligible tests so an
-    // unregistered subject is disabled/hidden instead of being shown.
-    final mathematicsAvailable = _subjectTests('Mathematics').isNotEmpty;
-    final physicsAvailable = _subjectTests('Physics').isNotEmpty;
-
+    // Always offer both subjects. The backend returns only tests eligible for
+    // this student's class and board, and each subject screen filters its own tests.
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
@@ -644,30 +640,15 @@ class _TestBatchRegistrationScreenState
           ),
         ),
         const SizedBox(height: 14),
-        if (mathematicsAvailable)
-          _subjectCard(
-            subject: 'Mathematics',
-            icon: Icons.calculate_outlined,
-          ),
-        if (mathematicsAvailable && physicsAvailable)
-          const SizedBox(height: 14),
-        if (physicsAvailable)
-          _subjectCard(
-            subject: 'Physics',
-            icon: Icons.science_outlined,
-          ),
-        if (!mathematicsAvailable && !physicsAvailable)
-          const Padding(
-            padding: EdgeInsets.only(top: 40),
-            child: Text(
-              'No tests are currently available for your registered subject(s).',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Color(0xFF6B7280),
-                fontSize: 16,
-              ),
-            ),
-          ),
+        _subjectCard(
+          subject: 'Mathematics',
+          icon: Icons.calculate_outlined,
+        ),
+        const SizedBox(height: 14),
+        _subjectCard(
+          subject: 'Physics',
+          icon: Icons.science_outlined,
+        ),
       ],
     );
   }
@@ -694,6 +675,21 @@ class _TestBatchRegistrationScreenState
 
   Widget _categorySelection(String subject) {
     final tests = _subjectTests(subject);
+    if (tests.isEmpty) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 100),
+          const Icon(Icons.event_busy_outlined, size: 56, color: Color(0xFF6B7280)),
+          const SizedBox(height: 14),
+          Text(
+            'No $subject tests are currently available for your class and board.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 16, color: Color(0xFF4B5563)),
+          ),
+        ],
+      );
+    }
     final yetToRegister = tests.where((test) => _categoryForTest(test) == 'Yet to Register').length;
     final registered = tests.where((test) => _categoryForTest(test) == 'Registered').length;
     final completed = tests.where((test) => _categoryForTest(test) == 'Completed').length;
