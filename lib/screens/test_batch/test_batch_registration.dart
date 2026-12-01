@@ -68,8 +68,17 @@ class _TestBatchRegistrationScreenState
         return aDate.compareTo(bDate);
       });
 
+      // Apply the selected subject to the loaded registrations themselves.
+      // Mathematics screens therefore retain only Maths tests; Physics screens
+      // retain only Physics tests, including their category counts and lists.
+      final subjectTests = widget.subjectFilter == null
+          ? sortedTests
+          : sortedTests
+              .where((test) => _matchesSubject(test, widget.subjectFilter!))
+              .toList();
+
       setState(() {
-        _tests = sortedTests;
+        _tests = subjectTests;
         _loading = false;
       });
     } catch (error) {
