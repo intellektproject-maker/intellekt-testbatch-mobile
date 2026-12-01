@@ -1,5 +1,13 @@
 const TABLE = 'public.tests';
 
+function normalizeSubject(value) {
+  const raw = String(value ?? '').trim();
+  const normalized = raw.toLowerCase().replace(/[._-]/g, ' ').replace(/\\s+/g, ' ');
+  if (['math', 'maths', 'mathematics'].includes(normalized)) return 'Mathematics';
+  if (['physics', 'phys'].includes(normalized)) return 'Physics';
+  return raw;
+}
+
 async function ensureTestBatchSubjectTestsTable(pool) {
   // This is an independent Test Batch backend. Create its own canonical tests
   // table when deploying to a fresh database; do not rely on the legacy
@@ -63,22 +71,28 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
   app.post('/test-batch/subject-tests', async (req, res) => {
     const body = req.body || {};
     const testCode = String(body.test_code || '').trim().toUpperCase();
-    const subject = String(body.subject || body.subject_name || '').trim();
-    const className = String(body.class || body.class_name || '').trim();
+    const subject = normalizeSubject(body.subject ?? body.subject_name ?? body.selected_subject ?? body.subjectName);
+    const className = String(body.class ?? body.class_name ?? body.className ?? '').trim();
     const board = String(body.board || '').trim();
-    const portion = String(body.portions ?? body.portion ?? '').trim();
-    const marks = Number(body.total_marks);
-    const hours = Number(body.duration_hours);
+    const portion = String(body.portions ?? body.portion ?? body.portion_name ?? '').trim();
+    const marks = Number(body.total_marks ?? body.totalMarks);
+    const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
     const createdBy = String(body.adminId || body.created_by || '').trim() || null;
 
-    if (!testCode || !['Mathematics', 'Physics'].includes(subject) ||
-        !className || !board || !portion ||
-        !Number.isFinite(marks) || marks <= 0 ||
-        !Number.isFinite(hours) || hours <= 0) {
+    const missing = [];
+    if (!testCode) missing.push('test code');
+    if (!['Mathematics', 'Physics'].includes(subject)) missing.push('subject');
+    if (!className) missing.push('class');
+    if (!board) missing.push('board');
+    if (!portion) missing.push('portions');
+    if (!Number.isFinite(marks) || marks <= 0) missing.push('total marks');
+    if (!Number.isFinite(hours) || hours <= 0) missing.push('duration');
+    if (missing.length) {
       return res.status(400).json({
-        error: 'Test code, subject, total marks, class, board, portions and duration are required.'
+        error: `Required test details are missing or invalid: ${missing.join(', ')}.`,
+        missing_fields: missing
       });
     }
     if (subject === 'Mathematics') {
@@ -134,19 +148,27 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const oldCode = String(req.params.testCode || '').trim().toUpperCase();
     const body = req.body || {};
     const testCode = String(body.test_code || oldCode).trim().toUpperCase();
-    const subject = String(body.subject || body.subject_name || '').trim();
-    const className = String(body.class || body.class_name || '').trim();
+    const subject = normalizeSubject(body.subject ?? body.subject_name ?? body.selected_subject ?? body.subjectName);
+    const className = String(body.class ?? body.class_name ?? body.className ?? '').trim();
     const board = String(body.board || '').trim();
-    const portion = String(body.portions ?? body.portion ?? '').trim();
-    const marks = Number(body.total_marks);
-    const hours = Number(body.duration_hours);
+    const portion = String(body.portions ?? body.portion ?? body.portion_name ?? '').trim();
+    const marks = Number(body.total_marks ?? body.totalMarks);
+    const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
-    if (!testCode || !['Mathematics', 'Physics'].includes(subject) ||
-        !className || !board || !portion ||
-        !Number.isFinite(marks) || marks <= 0 ||
-        !Number.isFinite(hours) || hours <= 0) {
-      return res.status(400).json({ error: 'Required test details are missing or invalid.' });
+    const missing = [];
+    if (!testCode) missing.push('test code');
+    if (!['Mathematics', 'Physics'].includes(subject)) missing.push('subject');
+    if (!className) missing.push('class');
+    if (!board) missing.push('board');
+    if (!portion) missing.push('portions');
+    if (!Number.isFinite(marks) || marks <= 0) missing.push('total marks');
+    if (!Number.isFinite(hours) || hours <= 0) missing.push('duration');
+    if (missing.length) {
+      return res.status(400).json({
+        error: `Required test details are missing or invalid: ${missing.join(', ')}.`,
+        missing_fields: missing
+      });
     }
     if (subject === 'Mathematics') {
       if (!from || !to || !/^\\d{4}-\\d{2}-\\d{2}$/.test(from) ||
