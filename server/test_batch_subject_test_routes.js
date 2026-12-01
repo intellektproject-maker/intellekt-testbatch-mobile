@@ -18,7 +18,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
   app.get('/test-batch/subject-tests', async (req, res) => {
     try {
       const result = await pool.query(`
-        SELECT t.id, t.test_code,
+        SELECT t.test_code,
                COALESCE(sub.subject_name,
                  CASE WHEN t.subject_id = 1 THEN 'Mathematics'
                       WHEN t.subject_id = 2 THEN 'Physics' ELSE 'Unknown' END) AS subject_name,
@@ -92,7 +92,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         VALUES
           ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, '',
            $6, $7, $8, $9, $3, $10, $11, TRUE)
-        RETURNING id, test_code, subject_id, total_marks, class AS class,
+        RETURNING test_code, subject_id, total_marks, class AS class,
                   board, portion, duration_hours, test_date_from, test_date_to,
                   created_at, updated_at
       `, [testCode, subjectId, from, marks, portion, createdBy, className, board,
@@ -151,7 +151,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
             test_date_from=$3, test_date_to=$9, duration_hours=$10,
             updated_at=CURRENT_TIMESTAMP
         WHERE UPPER(TRIM(test_code))=UPPER(TRIM($11)) AND subject_based_flow=TRUE
-        RETURNING id, test_code, total_marks, class AS class, board, portion,
+        RETURNING test_code, total_marks, class AS class, board, portion,
                   duration_hours, test_date_from, test_date_to, created_at, updated_at
       `, [testCode, subjectResult.rows[0].subject_id, from, marks, portion, className,
           board, Math.round(hours * 60), to, hours, oldCode]);
