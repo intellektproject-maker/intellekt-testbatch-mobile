@@ -62,13 +62,13 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       }).toList();
 
   Future<String?> _chooseSearchFilter(String title, List<String> options, String? current) async {
-    final searchController = TextEditingController();
     String? selected = current;
+    String queryText = '';
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) {
-          final query = searchController.text.trim().toLowerCase();
+          final query = queryText.trim().toLowerCase();
           final matches = options.where((option) => option.toLowerCase().contains(query)).toList();
           return AlertDialog(
             title: Text('Select $title'),
@@ -78,23 +78,19 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
               child: Column(
                 children: [
                   TextField(
-                    controller: searchController,
-                    autofocus: true,
+                    autofocus: false,
                     decoration: InputDecoration(
                       hintText: 'Search $title',
                       prefixIcon: const Icon(Icons.search),
-                      suffixIcon: searchController.text.isEmpty
+                      suffixIcon: queryText.isEmpty
                           ? null
                           : IconButton(
                               icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                searchController.clear();
-                                setDialogState(() {});
-                              },
+                              onPressed: () => setDialogState(() => queryText = ''),
                             ),
                       border: const OutlineInputBorder(),
                     ),
-                    onChanged: (_) => setDialogState(() {}),
+                    onChanged: (value) => setDialogState(() => queryText = value),
                   ),
                   const SizedBox(height: 8),
                   Expanded(
@@ -128,7 +124,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
         },
       ),
     );
-    searchController.dispose();
     return result;
   }
 
@@ -178,7 +173,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       .toSet()
       .toList()
       ..sort((a, b) => a.compareTo(b));
-    if (_filterBoard != null && !boards.contains(_filterBoard)) _filterBoard = null;
     return Card(
       color: AppColors.surface,
       child: Padding(
@@ -194,6 +188,8 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
               options: subjects,
               onSelected: (value) => setState(() {
                 _filterSubject = value;
+                _filterClass = null;
+                _filterBoard = null;
               }),
             ),
             const SizedBox(height: 8),
@@ -241,9 +237,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     _tabs = TabController(length: 2, vsync: this);
     _loadPostedTests();
     _loadClasses();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _chooseSubject();
-    });
   }
 
   @override
@@ -257,35 +250,14 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     super.dispose();
   }
 
-  Future<void> _chooseSubject({bool force = false}) async {
-    if (_subjectPrompted && !force) return;
-    _subjectPrompted = true;
-    final selected = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Select test subject'),
-        content: const Text('Choose Mathematics or Physics to continue posting a test.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'Mathematics'),
-            child: const Text('Mathematics'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'Physics'),
-            child: const Text('Physics'),
-          ),
-        ],
-      ),
-    );
-    if (!mounted) return;
-    if (selected != null) {
-      setState(() {
-        if (_subject != selected) _dateRange = null;
-        _subject = selected;
-        _error = null;
-      });
-    }
+  void _setSubject(String? selected) {
+    if (selected == null) return;
+    setState(() {
+      if (_subject != selected) _dateRange = null;
+      _subject = selected;
+      _error = null;
+      _message = null;
+    });
   }
 
   String _date(DateTime value) =>
@@ -358,10 +330,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   }
 
   Future<void> _saveTest() async {
-    if (_subject == null) {
-      await _chooseSubject(force: true);
-      if (_subject == null) return;
-    }
     if (!_formKey.currentState!.validate()) return;
     if (_subject == 'Mathematics' && _dateRange == null) {
       setState(() => _error = 'Choose the Mathematics test date range.');
@@ -602,24 +570,26 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                           style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.primary),
                         ),
                       ),
-                      TextButton(
-                        onPressed: _editingCode == null
-                            ? () => _chooseSubject(force: true)
-                            : null,
-                        child: Text(_subject ?? 'Choose subject'),
+                      SizedBox(
+                        width: 170,
+                        child: DropdownButtonFormField<String>(
+                          value: _subject,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Subject',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          ),
+                          items: const [
+                            DropdownMenuItem(value: 'Mathematics', child: Text('Mathematics')),
+                            DropdownMenuItem(value: 'Physics', child: Text('Physics')),
+                          ],
+                          onChanged: _editingCode == null ? _setSubject : null,
+                          validator: (value) => value == null ? 'Select subject' : null,
+                        ),
                       ),
                     ],
                   ),
-                  if (_subject != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                      decoration: BoxDecoration(
-                        color: AppColors.primary.withValues(alpha: 0.07),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text('Subject: $_subject', style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary)),
-                    ),
                   _textField(
                     controller: _code,
                     label: 'Unique test code',
