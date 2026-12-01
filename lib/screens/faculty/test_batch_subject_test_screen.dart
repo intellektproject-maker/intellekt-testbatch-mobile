@@ -230,7 +230,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
           : null;
       final notFound = error is DioException && error.response?.statusCode == 404;
       setState(() => _error = notFound
-          ? 'The independent Test Batch backend does not have this route yet. Redeploy this project's own server service and verify API_BASE_URL points to its public backend domain.'
+          ? "The independent Test Batch backend does not have this route yet. Redeploy this project's own server service and verify API_BASE_URL points to its public backend domain."
           : detail ?? error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _saving = false);
