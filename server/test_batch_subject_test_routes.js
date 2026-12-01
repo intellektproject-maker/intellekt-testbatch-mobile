@@ -1,8 +1,29 @@
 const TABLE = 'public.tests';
 
 async function ensureTestBatchSubjectTestsTable(pool) {
-  // Additive columns only: keep the existing tests table as the canonical
-  // source used by student schedules, registration and marks.
+  // This is an independent Test Batch backend. Create its own canonical tests
+  // table when deploying to a fresh database; do not rely on the legacy
+  // dashboard/production schema being present.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS ${TABLE} (
+      test_code VARCHAR(64) PRIMARY KEY,
+      subject_id INTEGER NOT NULL,
+      test_date DATE NOT NULL DEFAULT CURRENT_DATE,
+      total_marks NUMERIC(8,2) NOT NULL CHECK (total_marks > 0),
+      portion TEXT NOT NULL DEFAULT '',
+      chapter TEXT NOT NULL DEFAULT '',
+      created_by VARCHAR(128),
+      class VARCHAR(32) NOT NULL,
+      board VARCHAR(64) NOT NULL,
+      duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
+      test_date_from DATE,
+      test_date_to DATE,
+      duration_hours NUMERIC(5,2),
+      subject_based_flow BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
   await pool.query(`
     ALTER TABLE ${TABLE}
       ADD COLUMN IF NOT EXISTS test_date_from DATE,
