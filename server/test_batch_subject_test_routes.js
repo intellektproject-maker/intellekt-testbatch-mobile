@@ -97,10 +97,10 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
     try {
       const studentResult = await pool.query(
-        \`SELECT roll_no, class, board
+        `SELECT roll_no, class, board
          FROM public.students
          WHERE UPPER(TRIM(roll_no)) = $1
-         LIMIT 1\`,
+         LIMIT 1`,
         [rollNo]
       );
       if (!studentResult.rows.length) {
@@ -109,7 +109,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const student = studentResult.rows[0];
 
       const result = await pool.query(
-        \`SELECT t.test_code,
+        `SELECT t.test_code,
                 COALESCE(NULLIF(TRIM(s.subject_name), ''),
                   CASE WHEN t.subject_id = 1 THEN 'Mathematics'
                        WHEN t.subject_id = 2 THEN 'Physics'
@@ -125,18 +125,18 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
                 COALESCE((
                   SELECT JSON_AGG(TO_CHAR(booked.test_date, 'YYYY-MM-DD')
                                  ORDER BY booked.test_date)
-                  FROM \${REG_TABLE} booked
+                  FROM ${REG_TABLE} booked
                   WHERE UPPER(TRIM(booked.roll_no)) = $1
                 ), '[]'::json) AS booked_dates
-         FROM \${TABLE} t
+         FROM ${TABLE} t
          LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
-         LEFT JOIN \${REG_TABLE} r
+         LEFT JOIN ${REG_TABLE} r
            ON UPPER(TRIM(r.roll_no)) = $1
           AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
          WHERE t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
            AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
-         ORDER BY t.created_at DESC, t.test_code ASC\`,
+         ORDER BY t.created_at DESC, t.test_code ASC`,
         [rollNo, student.class, student.board]
       );
       return res.json({ tests: result.rows });
@@ -161,17 +161,17 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate)) {
       return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
     }
-    const parsedDate = new Date(\`\${testDate}T00:00:00.000Z\`);
+    const parsedDate = new Date(`${testDate}T00:00:00.000Z`);
     if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== testDate) {
       return res.status(400).json({ error: 'The selected test date is invalid.' });
     }
 
     try {
       const studentResult = await pool.query(
-        \`SELECT roll_no, class, board
+        `SELECT roll_no, class, board
          FROM public.students
          WHERE UPPER(TRIM(roll_no)) = $1
-         LIMIT 1\`,
+         LIMIT 1`,
         [rollNo]
       );
       if (!studentResult.rows.length) {
@@ -180,19 +180,19 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const student = studentResult.rows[0];
 
       const testResult = await pool.query(
-        \`SELECT t.test_code, t.class, t.board, t.subject_id,
+        `SELECT t.test_code, t.class, t.board, t.subject_id,
                 t.test_date_from, t.test_date_to,
                 COALESCE(NULLIF(TRIM(s.subject_name), ''),
                   CASE WHEN t.subject_id = 1 THEN 'Mathematics'
                        WHEN t.subject_id = 2 THEN 'Physics'
                        ELSE 'Subject ' || t.subject_id::TEXT END) AS subject_name
-         FROM \${TABLE} t
+         FROM ${TABLE} t
          LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
          WHERE UPPER(TRIM(t.test_code)) = $1
            AND t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
            AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
-         LIMIT 1\`,
+         LIMIT 1`,
         [testCode, student.class, student.board]
       );
       if (!testResult.rows.length) {
@@ -209,7 +209,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         }
       } else if (subject === 'Physics') {
         const dateCheck = await pool.query(
-          \`SELECT $1::date < CURRENT_DATE AS is_past\`,
+          `SELECT $1::date < CURRENT_DATE AS is_past`,
           [testDate]
         );
         if (dateCheck.rows[0]?.is_past) {
@@ -220,10 +220,10 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       }
 
       const duplicateTest = await pool.query(
-        \`SELECT 1 FROM \${REG_TABLE}
+        `SELECT 1 FROM ${REG_TABLE}
          WHERE UPPER(TRIM(roll_no)) = $1
            AND UPPER(TRIM(test_code)) = $2
-         LIMIT 1\`,
+         LIMIT 1`,
         [rollNo, testCode]
       );
       if (duplicateTest.rows.length) {
@@ -231,9 +231,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       }
 
       const duplicateDate = await pool.query(
-        \`SELECT 1 FROM \${REG_TABLE}
+        `SELECT 1 FROM ${REG_TABLE}
          WHERE UPPER(TRIM(roll_no)) = $1 AND test_date = $2::date
-         LIMIT 1\`,
+         LIMIT 1`,
         [rollNo, testDate]
       );
       if (duplicateDate.rows.length) {
@@ -241,9 +241,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       }
 
       const registration = await pool.query(
-        \`INSERT INTO \${REG_TABLE} (roll_no, test_code, test_date)
+        `INSERT INTO ${REG_TABLE} (roll_no, test_code, test_date)
          VALUES ($1, $2, $3::date)
-         RETURNING id, roll_no, test_code, TO_CHAR(test_date, 'YYYY-MM-DD') AS test_date, created_at\`,
+         RETURNING id, roll_no, test_code, TO_CHAR(test_date, 'YYYY-MM-DD') AS test_date, created_at`,
         [rollNo, testCode, testDate]
       );
       return res.status(201).json({
