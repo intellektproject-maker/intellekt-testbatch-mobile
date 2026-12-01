@@ -122,6 +122,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
                 (r.id IS NOT NULL) AS is_registered,
                 TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_test_date,
+                TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
                 COALESCE((
                   SELECT JSON_AGG(TO_CHAR(booked.test_date, 'YYYY-MM-DD')
                                  ORDER BY booked.test_date)
