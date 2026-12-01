@@ -772,7 +772,7 @@ class _TestBatchRegistrationScreenState
 
     if (registered) {
       details.add(
-        'Physics test date: ${_formatDate(test['registered_writing_date'])}',
+        '${subject.toLowerCase().contains('physics') ? 'Physics' : 'Mathematics'} test date: ${_formatDate(test['registered_writing_date'])}',
       );
       details.add(
         'Applied on: ${_formatDate(test['registered_at'])}',
