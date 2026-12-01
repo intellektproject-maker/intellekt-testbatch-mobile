@@ -46,18 +46,19 @@ async function ensureTestBatchSubjectTestsTable(pool) {
 function registerTestBatchSubjectTestRoutes(app, pool) {
   app.get('/test-batch/subject-tests', async (req, res) => {
     try {
+      // Keep this listing independent from the legacy subjects join. The POST
+      // endpoint already resolves the subject ID; use it to label records.
       const result = await pool.query(`
         SELECT t.test_code,
-               COALESCE(sub.subject_name,
-                 CASE WHEN t.subject_id = 1 THEN 'Mathematics'
-                      WHEN t.subject_id = 2 THEN 'Physics' ELSE 'Unknown' END) AS subject_name,
+               CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                    WHEN t.subject_id = 2 THEN 'Physics'
+                    ELSE 'Subject ' || t.subject_id::TEXT END AS subject_name,
                t.total_marks, t.class AS class, t.board, t.portion,
                COALESCE(t.duration_hours, t.duration_minutes / 60.0) AS duration_hours,
                t.test_date_from, t.test_date_to,
                'Scheduled' AS status, t.created_at, t.updated_at,
                0::INTEGER AS registration_count
         FROM ${TABLE} t
-        LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
         WHERE t.subject_based_flow = TRUE
         ORDER BY t.created_at DESC, t.test_code ASC
       `);
