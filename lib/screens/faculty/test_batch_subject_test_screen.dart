@@ -258,9 +258,10 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final response = await widget.api.get('/classes');
       final raw = response.data is Map ? response.data['classes'] : response.data;
       final rows = raw is List ? raw : <dynamic>[];
-      final options = rows.whereType<Map>().map((item) => <String, String>{
-        'class': (item['class'] ?? item['class_name'] ?? '').toString().trim(),
-        'board': (item['board'] ?? '').toString().trim(),
+      final options = rows.whereType<Map>().map((item) {
+        final classValue = (item['class'] ?? item['class_name'] ?? '').toString().trim();
+        final boardValue = (item['board'] ?? '').toString().trim();
+        return <String, String>{'class': classValue, 'board': boardValue};
       }).where((item) => item['class']!.isNotEmpty && item['board']!.isNotEmpty).toList();
       if (!mounted) return;
       setState(() {
