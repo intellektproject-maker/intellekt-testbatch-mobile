@@ -252,8 +252,8 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final raw = response.data is Map ? response.data['classes'] : response.data;
       final rows = raw is List ? raw : <dynamic>[];
       final options = rows.whereType<Map>().map((item) => <String, String>{
-        'class': String(item['class'] ?? item['class_name'] ?? '').trim(),
-        'board': String(item['board'] ?? '').trim(),
+        'class': (item['class'] ?? item['class_name'] ?? '').toString().trim(),
+        'board': (item['board'] ?? '').toString().trim(),
       }).where((item) => item['class']!.isNotEmpty && item['board']!.isNotEmpty).toList();
       if (!mounted) return;
       setState(() {
