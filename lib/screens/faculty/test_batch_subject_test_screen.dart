@@ -41,6 +41,189 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   String? _error;
   String? _message;
   bool _subjectPrompted = false;
+  String? _filterSubject;
+  String? _filterClass;
+  String? _filterBoard;
+
+  List<String> _distinctTestValues(String key) => _postedTests
+      .map((test) => test[key]?.toString().trim() ?? '')
+      .where((value) => value.isNotEmpty && value != '-')
+      .toSet()
+      .toList()
+    ..sort((a, b) => a.compareTo(b));
+
+  List<Map<String, dynamic>> get _filteredPostedTests => _postedTests.where((test) {
+        final subject = (test['subject_name'] ?? '').toString().trim();
+        final className = (test['class'] ?? test['class_name'] ?? '').toString().trim();
+        final board = (test['board'] ?? '').toString().trim();
+        return (_filterSubject == null || subject == _filterSubject) &&
+            (_filterClass == null || className == _filterClass) &&
+            (_filterBoard == null || board == _filterBoard);
+      }).toList();
+
+  Future<String?> _chooseSearchFilter(String title, List<String> options, String? current) async {
+    final searchController = TextEditingController();
+    String? selected = current;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final query = searchController.text.trim().toLowerCase();
+          final matches = options.where((option) => option.toLowerCase().contains(query)).toList();
+          return AlertDialog(
+            title: Text('Select $title'),
+            content: SizedBox(
+              width: double.maxFinite,
+              height: 360,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: searchController,
+                    autofocus: true,
+                    decoration: InputDecoration(
+                      hintText: 'Search $title',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: searchController.text.isEmpty
+                          ? null
+                          : IconButton(
+                              icon: const Icon(Icons.clear),
+                              onPressed: () {
+                                searchController.clear();
+                                setDialogState(() {});
+                              },
+                            ),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        ListTile(
+                          title: const Text('All'),
+                          trailing: selected == null ? const Icon(Icons.check, color: AppColors.primary) : null,
+                          onTap: () => Navigator.pop(dialogContext, ''),
+                        ),
+                        ...matches.map((option) => ListTile(
+                              title: Text(option),
+                              trailing: selected == option ? const Icon(Icons.check, color: AppColors.primary) : null,
+                              onTap: () => Navigator.pop(dialogContext, option),
+                            )),
+                        if (matches.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.all(16),
+                            child: Text('No matching options'),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+            ],
+          );
+        },
+      ),
+    );
+    searchController.dispose();
+    return result;
+  }
+
+  Widget _filterDropdown({
+    required String title,
+    required String? value,
+    required List<String> options,
+    required ValueChanged<String?> onSelected,
+  }) {
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        alignment: Alignment.centerLeft,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+      ),
+      onPressed: options.isEmpty
+          ? null
+          : () async {
+              final picked = await _chooseSearchFilter(title, options, value);
+              if (picked != null) onSelected(picked.isEmpty ? null : picked);
+            },
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              value ?? title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: value == null ? AppColors.textSecondary : AppColors.primary),
+            ),
+          ),
+          const Icon(Icons.arrow_drop_down),
+        ],
+      ),
+    );
+  }
+
+  Widget _postedTestFilters() {
+    final subjects = _distinctTestValues('subject_name');
+    final classes = _distinctTestValues('class');
+    final boards = _distinctTestValues('board');
+    return Card(
+      color: AppColors.surface,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Filter posted tests', style: TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
+            const SizedBox(height: 8),
+            _filterDropdown(
+              title: 'Subject',
+              value: _filterSubject,
+              options: subjects,
+              onSelected: (value) => setState(() {
+                _filterSubject = value;
+              }),
+            ),
+            const SizedBox(height: 8),
+            _filterDropdown(
+              title: 'Class',
+              value: _filterClass,
+              options: classes,
+              onSelected: (value) => setState(() {
+                _filterClass = value;
+                if (value != null && !_distinctTestValues('class').contains(value)) _filterBoard = null;
+              }),
+            ),
+            const SizedBox(height: 8),
+            _filterDropdown(
+              title: 'Board',
+              value: _filterBoard,
+              options: boards,
+              onSelected: (value) => setState(() {
+                _filterBoard = value;
+              }),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _filterSubject == null && _filterClass == null && _filterBoard == null
+                    ? null
+                    : () => setState(() {
+                          _filterSubject = null;
+                          _filterClass = null;
+                          _filterBoard = null;
+                        }),
+                icon: const Icon(Icons.filter_alt_off_outlined),
+                label: const Text('Clear filters'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -503,29 +686,32 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
 
   Widget _postedTestsTab() {
     if (_loadingTests) return const Center(child: CircularProgressIndicator());
-    if (_postedTests.isEmpty) {
-      return RefreshIndicator(
-        onRefresh: _loadPostedTests,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(28),
-          children: const [
-            SizedBox(height: 100),
-            Icon(Icons.event_note_outlined, size: 44, color: AppColors.primary),
-            SizedBox(height: 12),
-            Text('No subject-based tests posted yet.', textAlign: TextAlign.center),
-          ],
-        ),
-      );
-    }
+    final filteredTests = _filteredPostedTests;
     return RefreshIndicator(
       onRefresh: _loadPostedTests,
       child: ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        itemCount: _postedTests.length,
+        itemCount: filteredTests.length + 2,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
-          final test = _postedTests[index];
+          if (index == 0) return _postedTestFilters();
+          if (index == 1) {
+            if (filteredTests.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Text(
+                  _postedTests.isEmpty ? 'No subject-based tests posted yet.' : 'No tests match the selected filters.',
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Text('Showing ${filteredTests.length} of ${_postedTests.length} tests'),
+            );
+          }
+          final test = filteredTests[index - 2];
           final subject = _display(test['subject_name']);
           final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
           final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
