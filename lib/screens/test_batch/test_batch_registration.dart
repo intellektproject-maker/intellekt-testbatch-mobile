@@ -772,7 +772,14 @@ class _TestBatchRegistrationScreenState
 
     if (registered) {
       details.add(
-        'Registered writing date: ${_formatDate(test['registered_writing_date'])}',
+        'Physics test date: ${_formatDate(test['registered_writing_date'])}',
+      );
+      details.add(
+        'Applied on: ${_formatDate(test['registered_at'])}',
+      );
+      final registrationLastDate = _dateOnly(test['test_date_to']);
+      details.add(
+        'Last date for registration: ${registrationLastDate == null ? 'Not set by admin' : _formatDate(test['test_date_to'])}',
       );
       final slotStart = test['registered_slot_start']?.toString();
       final slotEnd = test['registered_slot_end']?.toString();
