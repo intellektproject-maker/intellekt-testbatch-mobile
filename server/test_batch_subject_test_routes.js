@@ -2,7 +2,7 @@ const TABLE = 'public.tests';
 
 function normalizeSubject(value) {
   const raw = String(value ?? '').trim();
-  const normalized = raw.toLowerCase().replace(/[._-]/g, ' ').replace(/\\s+/g, ' ');
+  const normalized = raw.toLowerCase().replace(/[._-]/g, ' ').replace(/\s+/g, ' ');
   if (['math', 'maths', 'mathematics'].includes(normalized)) return 'Mathematics';
   if (['physics', 'phys'].includes(normalized)) return 'Physics';
   return raw;
