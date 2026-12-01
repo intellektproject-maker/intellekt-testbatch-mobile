@@ -168,7 +168,17 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   Widget _postedTestFilters() {
     final subjects = _distinctTestValues('subject_name');
     final classes = _distinctTestValues('class');
-    final boards = _distinctTestValues('board');
+    final boards = _postedTests.where((test) {
+      final subject = (test['subject_name'] ?? '').toString().trim();
+      final className = (test['class'] ?? test['class_name'] ?? '').toString().trim();
+      return (_filterSubject == null || subject == _filterSubject) &&
+          (_filterClass == null || className == _filterClass);
+    }).map((test) => (test['board'] ?? '').toString().trim())
+      .where((value) => value.isNotEmpty && value != '-')
+      .toSet()
+      .toList()
+      ..sort((a, b) => a.compareTo(b));
+    if (_filterBoard != null && !boards.contains(_filterBoard)) _filterBoard = null;
     return Card(
       color: AppColors.surface,
       child: Padding(
@@ -193,7 +203,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
               options: classes,
               onSelected: (value) => setState(() {
                 _filterClass = value;
-                if (value != null && !_distinctTestValues('class').contains(value)) _filterBoard = null;
+                _filterBoard = null;
               }),
             ),
             const SizedBox(height: 8),
