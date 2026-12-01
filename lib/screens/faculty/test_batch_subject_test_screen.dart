@@ -40,7 +40,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   bool _saving = false;
   String? _error;
   String? _message;
-  bool _subjectPrompted = false;
   String? _filterSubject;
   String? _filterClass;
   String? _filterBoard;
