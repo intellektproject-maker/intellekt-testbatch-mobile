@@ -96,8 +96,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       });
     }
     if (subject === 'Mathematics') {
-      if (!from || !to || !/^\\d{4}-\\d{2}-\\d{2}$/.test(from) ||
-          !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || to < from) {
+      if (!from || !to || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from) ||
+          !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to) || to < from) {
         return res.status(400).json({ error: 'Mathematics requires a valid date range (from and to).' });
       }
     } else if (from || to) {
@@ -171,8 +171,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       });
     }
     if (subject === 'Mathematics') {
-      if (!from || !to || !/^\\d{4}-\\d{2}-\\d{2}$/.test(from) ||
-          !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || to < from) {
+      if (!from || !to || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(from) ||
+          !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(to) || to < from) {
         return res.status(400).json({ error: 'Mathematics requires a valid date range (from and to).' });
       }
     } else if (from || to) {
