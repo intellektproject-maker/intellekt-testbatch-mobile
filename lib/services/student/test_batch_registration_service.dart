@@ -22,6 +22,7 @@ class TestBatchRegistrationService {
           'application_close_date': test['test_date_to'],
           'is_registered': test['is_registered'] == true,
           'registered_writing_date': test['registered_test_date'],
+          'registered_at': test['registered_at'],
           'registered_slot_start': null,
           'registered_slot_end': null,
         };
