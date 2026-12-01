@@ -1,34 +1,16 @@
-const express = require('express');
-
-const TABLE = 'public.test_batch_subject_tests';
+const TABLE = 'public.tests';
 
 async function ensureTestBatchSubjectTestsTable(pool) {
+  // Additive columns only: keep the existing tests table as the canonical
+  // source used by student schedules, registration and marks.
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS ${TABLE} (
-      id BIGSERIAL PRIMARY KEY,
-      test_code VARCHAR(100) NOT NULL UNIQUE,
-      subject_name VARCHAR(40) NOT NULL CHECK (subject_name IN ('Mathematics', 'Physics')),
-      total_marks NUMERIC(8,2) NOT NULL CHECK (total_marks > 0),
-      class_name VARCHAR(40) NOT NULL,
-      board VARCHAR(100) NOT NULL,
-      portion TEXT NOT NULL,
-      duration_hours NUMERIC(5,2) NOT NULL CHECK (duration_hours > 0),
-      test_date_from DATE,
-      test_date_to DATE,
-      created_by VARCHAR(100),
-      status VARCHAR(30) NOT NULL DEFAULT 'Scheduled',
-      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      CHECK (
-        (subject_name = 'Mathematics' AND test_date_from IS NOT NULL AND test_date_to IS NOT NULL AND test_date_to >= test_date_from)
-        OR
-        (subject_name = 'Physics' AND test_date_from IS NULL AND test_date_to IS NULL)
-      )
-    )
-  `);
-  await pool.query(`
-    CREATE INDEX IF NOT EXISTS idx_test_batch_subject_tests_class_board
-    ON ${TABLE} (class_name, board)
+    ALTER TABLE ${TABLE}
+      ADD COLUMN IF NOT EXISTS test_date_from DATE,
+      ADD COLUMN IF NOT EXISTS test_date_to DATE,
+      ADD COLUMN IF NOT EXISTS duration_hours NUMERIC(5,2),
+      ADD COLUMN IF NOT EXISTS subject_based_flow BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   `);
 }
 
@@ -36,13 +18,19 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
   app.get('/test-batch/subject-tests', async (req, res) => {
     try {
       const result = await pool.query(`
-        SELECT id, test_code, subject_name, total_marks,
-               class_name AS class, board, portion,
-               duration_hours, test_date_from, test_date_to,
-               status, created_at, updated_at,
+        SELECT t.id, t.test_code,
+               COALESCE(sub.subject_name,
+                 CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                      WHEN t.subject_id = 2 THEN 'Physics' ELSE 'Unknown' END) AS subject_name,
+               t.total_marks, t.class AS class, t.board, t.portion,
+               COALESCE(t.duration_hours, t.duration_minutes / 60.0) AS duration_hours,
+               t.test_date_from, t.test_date_to,
+               'Scheduled' AS status, t.created_at, t.updated_at,
                0::INTEGER AS registration_count
-        FROM ${TABLE}
-        ORDER BY created_at DESC, test_code ASC
+        FROM ${TABLE} t
+        LEFT JOIN public.subjects sub ON sub.subject_id = t.subject_id
+        WHERE t.subject_based_flow = TRUE
+        ORDER BY t.created_at DESC, t.test_code ASC
       `);
       res.json({ tests: result.rows });
     } catch (error) {
@@ -81,22 +69,43 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       return res.status(400).json({ error: 'Physics does not use a test date range.' });
     }
 
+    const client = await pool.connect();
     try {
-      const result = await pool.query(`
+      await client.query('BEGIN');
+      const subjectResult = await client.query(
+        `SELECT subject_id FROM public.subjects
+         WHERE LOWER(TRIM(subject_name)) LIKE $1
+         ORDER BY CASE WHEN LOWER(TRIM(subject_name)) = $2 THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [subject === 'Mathematics' ? '%math%' : '%phys%', subject.toLowerCase()]
+      );
+      if (!subjectResult.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'The selected subject is not configured in the subjects table.' });
+      }
+      const subjectId = subjectResult.rows[0].subject_id;
+      const result = await client.query(`
         INSERT INTO ${TABLE}
-          (test_code, subject_name, total_marks, class_name, board, portion,
-           duration_hours, test_date_from, test_date_to, created_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-        RETURNING id, test_code, subject_name, total_marks,
-                  class_name AS class, board, portion, duration_hours,
-                  test_date_from, test_date_to, status, created_at, updated_at,
-                  0::INTEGER AS registration_count
-      `, [testCode, subject, marks, className, board, portion, hours, from, to, createdBy]);
-      res.status(201).json({ message: 'Test posted successfully.', test: result.rows[0] });
+          (test_code, subject_id, test_date, total_marks, portion, chapter,
+           created_by, class, board, duration_minutes,
+           test_date_from, test_date_to, duration_hours, subject_based_flow)
+        VALUES
+          ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, '',
+           $6, $7, $8, $9, $3, $10, $11, TRUE)
+        RETURNING id, test_code, subject_id, total_marks, class AS class,
+                  board, portion, duration_hours, test_date_from, test_date_to,
+                  created_at, updated_at
+      `, [testCode, subjectId, from, marks, portion, createdBy, className, board,
+          Math.round(hours * 60), to, hours]);
+      await client.query('COMMIT');
+      res.status(201).json({ message: 'Test posted successfully.', test: { ...result.rows[0], subject_name: subject, status: 'Scheduled', registration_count: 0 } });
     } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
       if (error.code === '23505') return res.status(409).json({ error: 'Test code already exists.' });
       console.error('POST /test-batch/subject-tests error:', error);
       res.status(500).json({ error: 'Unable to post test.' });
+    } finally {
+      client.release();
     }
   });
 
@@ -112,7 +121,6 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const hours = Number(body.duration_hours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
-
     if (!testCode || !['Mathematics', 'Physics'].includes(subject) ||
         !className || !board || !portion ||
         !Number.isFinite(marks) || marks <= 0 ||
@@ -127,21 +135,28 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     } else if (from || to) {
       return res.status(400).json({ error: 'Physics does not use a test date range.' });
     }
-
     try {
+      const subjectResult = await pool.query(
+        `SELECT subject_id FROM public.subjects
+         WHERE LOWER(TRIM(subject_name)) LIKE $1
+         ORDER BY CASE WHEN LOWER(TRIM(subject_name)) = $2 THEN 0 ELSE 1 END
+         LIMIT 1`,
+        [subject === 'Mathematics' ? '%math%' : '%phys%', subject.toLowerCase()]
+      );
+      if (!subjectResult.rows.length) return res.status(400).json({ error: 'The selected subject is not configured in the subjects table.' });
       const result = await pool.query(`
         UPDATE ${TABLE}
-        SET test_code=$1, subject_name=$2, total_marks=$3, class_name=$4,
-            board=$5, portion=$6, duration_hours=$7,
-            test_date_from=$8, test_date_to=$9, updated_at=CURRENT_TIMESTAMP
-        WHERE UPPER(TRIM(test_code))=UPPER(TRIM($10))
-        RETURNING id, test_code, subject_name, total_marks,
-                  class_name AS class, board, portion, duration_hours,
-                  test_date_from, test_date_to, status, created_at, updated_at,
-                  0::INTEGER AS registration_count
-      `, [testCode, subject, marks, className, board, portion, hours, from, to, oldCode]);
+        SET test_code=$1, subject_id=$2, test_date=COALESCE($3::date, CURRENT_DATE),
+            total_marks=$4, portion=$5, class=$6, board=$7, duration_minutes=$8,
+            test_date_from=$3, test_date_to=$9, duration_hours=$10,
+            updated_at=CURRENT_TIMESTAMP
+        WHERE UPPER(TRIM(test_code))=UPPER(TRIM($11)) AND subject_based_flow=TRUE
+        RETURNING id, test_code, total_marks, class AS class, board, portion,
+                  duration_hours, test_date_from, test_date_to, created_at, updated_at
+      `, [testCode, subjectResult.rows[0].subject_id, from, marks, portion, className,
+          board, Math.round(hours * 60), to, hours, oldCode]);
       if (!result.rows.length) return res.status(404).json({ error: 'Posted test not found.' });
-      res.json({ message: 'Test updated successfully.', test: result.rows[0] });
+      res.json({ message: 'Test updated successfully.', test: { ...result.rows[0], subject_name: subject, status: 'Scheduled', registration_count: 0 } });
     } catch (error) {
       if (error.code === '23505') return res.status(409).json({ error: 'Test code already exists.' });
       console.error('PUT /test-batch/subject-tests error:', error);
@@ -152,7 +167,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
   app.delete('/test-batch/subject-tests/:testCode', async (req, res) => {
     try {
       const result = await pool.query(
-        `DELETE FROM ${TABLE} WHERE UPPER(TRIM(test_code))=UPPER(TRIM($1)) RETURNING test_code`,
+        `DELETE FROM ${TABLE} WHERE UPPER(TRIM(test_code))=UPPER(TRIM($1)) AND subject_based_flow=TRUE RETURNING test_code`,
         [String(req.params.testCode || '').trim()]
       );
       if (!result.rows.length) return res.status(404).json({ error: 'Posted test not found.' });
