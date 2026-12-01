@@ -33,6 +33,9 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   String? _editingCode;
   DateTimeRange? _dateRange;
   List<Map<String, dynamic>> _postedTests = [];
+  List<Map<String, String>> _classOptions = [];
+  String? _classLoadError;
+  bool _loadingClasses = false;
   bool _loadingTests = false;
   bool _saving = false;
   String? _error;
@@ -44,6 +47,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     super.initState();
     _tabs = TabController(length: 2, vsync: this);
     _loadPostedTests();
+    _loadClasses();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _chooseSubject();
     });
@@ -115,6 +119,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     );
     final picked = await showDateRangePicker(
       context: context,
+      locale: const Locale('en', 'GB'),
       firstDate: DateTime(2020),
       lastDate: DateTime(2100),
       initialDateRange: initial,
@@ -216,10 +221,109 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final detail = error is DioException && error.response?.data is Map
           ? error.response?.data['error']?.toString()
           : null;
-      setState(() => _error = detail ?? error.toString().replaceFirst('Exception: ', ''));
+      final notFound = error is DioException && error.response?.statusCode == 404;
+      setState(() => _error = notFound
+          ? 'The backend returned 404 for the Post Test endpoint. Deploy the dashboard backend test branch that includes /test-batch/subject-tests, then verify API_BASE_URL points to that backend.'
+          : detail ?? error.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  List<String> get _availableClasses => _classOptions
+      .map((item) => item['class'] ?? '')
+      .where((value) => value.trim().isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort((a, b) => a.compareTo(b));
+
+  List<String> get _availableBoards => _classOptions
+      .where((item) => item['class'] == _className.text.trim())
+      .map((item) => item['board'] ?? '')
+      .where((value) => value.trim().isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
+
+  Future<void> _loadClasses() async {
+    if (mounted) setState(() { _loadingClasses = true; _classLoadError = null; });
+    try {
+      final response = await widget.api.get('/classes');
+      final raw = response.data is Map ? response.data['classes'] : response.data;
+      final rows = raw is List ? raw : <dynamic>[];
+      final options = rows.whereType<Map>().map((item) => <String, String>{
+        'class': String(item['class'] ?? item['class_name'] ?? '').trim(),
+        'board': String(item['board'] ?? '').trim(),
+      }).where((item) => item['class']!.isNotEmpty && item['board']!.isNotEmpty).toList();
+      if (!mounted) return;
+      setState(() {
+        _classOptions = options;
+        _loadingClasses = false;
+        if (_className.text.isNotEmpty && !_availableClasses.contains(_className.text)) {
+          _className.clear();
+          _board.clear();
+        }
+        if (_board.text.isNotEmpty && !_availableBoards.contains(_board.text)) {
+          _board.clear();
+        }
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingClasses = false;
+        _classLoadError = 'Could not load classes from the student database. Retry.';
+      });
+    }
+  }
+
+  Widget _classDropdown() {
+    final classes = _availableClasses;
+    final selected = classes.contains(_className.text) ? _className.text : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: DropdownButtonFormField<String>(
+        value: selected,
+        decoration: InputDecoration(
+          labelText: 'Class',
+          border: const OutlineInputBorder(),
+          filled: true,
+          fillColor: AppColors.surface,
+          suffixIcon: _loadingClasses
+              ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+              : IconButton(onPressed: _loadClasses, icon: const Icon(Icons.refresh)),
+        ),
+        items: classes.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+        onChanged: _loadingClasses || classes.isEmpty ? null : (value) {
+          if (value == null) return;
+          setState(() {
+            _className.text = value;
+            if (!_availableBoards.contains(_board.text)) _board.clear();
+          });
+        },
+        validator: (value) => value == null || value.isEmpty ? 'Select class' : null,
+      ),
+    );
+  }
+
+  Widget _boardDropdown() {
+    final boards = _availableBoards;
+    final selected = boards.contains(_board.text) ? _board.text : null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: DropdownButtonFormField<String>(
+        value: selected,
+        decoration: const InputDecoration(
+          labelText: 'Board',
+          border: OutlineInputBorder(),
+          filled: true,
+        ),
+        items: boards.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
+        onChanged: boards.isEmpty ? null : (value) {
+          if (value != null) setState(() => _board.text = value);
+        },
+        validator: (value) => value == null || value.isEmpty ? 'Select board' : null,
+      ),
+    );
   }
 
   Future<void> _loadPostedTests() async {
@@ -330,16 +434,12 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                       return number == null || number <= 0 ? 'Enter valid total marks' : null;
                     },
                   ),
-                  _textField(
-                    controller: _className,
-                    label: 'Class',
-                    keyboardType: TextInputType.text,
-                  ),
-                  _textField(
-                    controller: _board,
-                    label: 'Board',
-                    keyboardType: TextInputType.text,
-                  ),
+                  _classDropdown(),
+                  if (_classLoadError != null) ...[
+                    Text(_classLoadError!, style: TextStyle(color: Colors.red.shade700)),
+                    Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _loadClasses, child: const Text('Retry loading classes'))),
+                  ],
+                  _boardDropdown(),
                   _textField(
                     controller: _portion,
                     label: 'Portions',
