@@ -9,7 +9,6 @@ const admin = require('firebase-admin');
 const { createNotificationWorker } = require('./app-notification-worker');
 const { createFacultyNotification } = require('./faculty-notification-service');
 const app = express();
-registerTestBatchSubjectTestRoutes(app, pool);
 
 let firebaseMessaging = null;
 
@@ -40,6 +39,10 @@ if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
 
 app.use(cors());
 app.use(express.json());
+
+// Register JSON API routes only after the request body parser.
+// Otherwise POST/PUT handlers run with req.body undefined.
+registerTestBatchSubjectTestRoutes(app, pool);
 
 /* =========================================================
 	HELPERS
