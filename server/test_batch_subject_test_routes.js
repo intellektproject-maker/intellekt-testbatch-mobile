@@ -629,12 +629,11 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
     if (!subjectId) return res.status(400).json({ error: 'Choose Mathematics or Physics.' });
     try {
-      // Filter choices come from all posted subject-based tests, not only
-      // tests that already have registrations. The test-code list itself
-      // remains registration-only.
+      // Filter choices come from the Test Batch student records so every
+      // class and board represented in the student database is available.
+      // The test-code list itself remains limited to registered tests.
       const result = await pool.query(
-        "SELECT DISTINCT NULLIF(TRIM(class::TEXT), '') AS class, NULLIF(TRIM(board::TEXT), '') AS board FROM public.tests WHERE subject_based_flow = TRUE AND subject_id = $1 AND subject_id IN (1,2) ORDER BY class, board",
-        [subjectId]
+        "SELECT DISTINCT NULLIF(TRIM(class::TEXT), '') AS class, NULLIF(TRIM(board::TEXT), '') AS board FROM public.students ORDER BY class, board"
       );
       return res.json({
         classes: [...new Set(result.rows.map(row => row.class).filter(Boolean))],
