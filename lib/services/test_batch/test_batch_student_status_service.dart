@@ -242,7 +242,17 @@ class TestBatchStudentStatusService {
     String? testCode,
   }) async {
     try {
-      if (category != null && category.isNotEmpty) {
+      if (category == null || category.isEmpty) {
+        return await _fetchAggregateStatus(
+          adminId: adminId,
+          category: '',
+          className: className,
+          board: board,
+          seriesId: seriesId,
+          testCode: testCode,
+        );
+      }
+      if (category.isNotEmpty) {
         return await _fetchAggregateStatus(
           adminId: adminId,
           category: category,
