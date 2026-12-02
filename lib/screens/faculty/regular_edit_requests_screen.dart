@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 import '../../core/api/api_client.dart';
 import '../../core/constants/colors.dart';
 
@@ -47,31 +48,31 @@ class _RegularEditRequestsScreenState extends State<RegularEditRequestsScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      // Keep Regular Student and Test Batch requests together in this one screen.
-      final responses = await Future.wait([
-        _api.get(
-          _isAdmin ? '/record-edit-requests' : '/record-edit-requests/approved',
-          queryParameters: _isAdmin ? {'adminId': _id} : {'facultyId': _id},
-        ),
-        _api.get(
-          _isAdmin
-              ? '/test-batch/record-edit-requests'
-              : '/test-batch/record-edit-requests/approved',
-          queryParameters: _isAdmin ? {'adminId': _id} : {'facultyId': _id},
-        ),
-      ]);
-      List<Map<String, dynamic>> rows(dynamic data, String source) {
-        if (data is! List) return [];
-        return data
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e)..['_source'] = source)
-            .where((r) => r['status'] != 'Applied')
-            .toList();
-      }
-      _requests = [
-        ...rows(responses[0].data, 'regular'),
-        ...rows(responses[1].data, 'test_batch'),
-      ];
+      // This is the isolated Test Batch APK. Never call the legacy Regular
+      // Batch edit-request endpoint here: that schema is intentionally absent
+      // from the Test Batch Railway database.
+      final response = await _api.get(
+        _isAdmin
+            ? '/test-batch/record-edit-requests'
+            : '/test-batch/record-edit-requests/mine',
+        queryParameters: _isAdmin ? {'adminId': _id} : {'facultyId': _id},
+      );
+      final data = response.data;
+      final raw = data is List
+          ? data
+          : data is Map && data['requests'] is List
+              ? data['requests'] as List
+              : <dynamic>[];
+      _requests = raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e)..['_source'] = 'test_batch')
+          .where((r) => r['status'] != 'Applied')
+          .where((r) {
+            final type = (r['record_type'] ?? '').toString().toLowerCase();
+            return (type == 'marks' || type == 'attendance') &&
+                (r['roll_no'] ?? '').toString().trim() != '*';
+          })
+          .toList();
       _requests.sort((a, b) {
         if (_isAdmin) {
           final pendingOrder = (a['status'] == 'Pending' ? 0 : 1) -
@@ -83,7 +84,16 @@ class _RegularEditRequestsScreenState extends State<RegularEditRequestsScreen> {
             0;
       });
     } catch (e) {
-      _error = e.toString().replaceFirst('Exception: ', '');
+      if (e is DioException) {
+        final data = e.response?.data;
+        if (data is Map) {
+          _error = (data['detail'] ?? data['error'] ?? data['message'] ?? e.message).toString();
+        } else {
+          _error = data?.toString() ?? e.message ?? 'Could not load Test Batch edit requests.';
+        }
+      } else {
+        _error = e.toString().replaceFirst('Exception: ', '');
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
