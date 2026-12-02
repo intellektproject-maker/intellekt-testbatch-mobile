@@ -623,6 +623,29 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     }
   });
 
+  app.get('/test-batch/mark-entry/filters', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const subject = String(req.query.subject || '').trim().toLowerCase();
+    const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
+    if (!subjectId) return res.status(400).json({ error: 'Choose Mathematics or Physics.' });
+    try {
+      // Filter choices come from all posted subject-based tests, not only
+      // tests that already have registrations. The test-code list itself
+      // remains registration-only.
+      const result = await pool.query(
+        "SELECT DISTINCT NULLIF(TRIM(class::TEXT), '') AS class, NULLIF(TRIM(board::TEXT), '') AS board FROM public.tests WHERE subject_based_flow = TRUE AND subject_id = $1 AND subject_id IN (1,2) ORDER BY class, board",
+        [subjectId]
+      );
+      return res.json({
+        classes: [...new Set(result.rows.map(row => row.class).filter(Boolean))],
+        boards: [...new Set(result.rows.map(row => row.board).filter(Boolean))],
+      });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry filters error:', error);
+      return res.status(500).json({ error: 'Unable to load class and board filters.' });
+    }
+  });
+
   app.get('/test-batch/mark-entry/tests', async (req, res) => {
     if (!await authorizeMarkEntry(req, res)) return;
     const subject = String(req.query.subject || '').trim().toLowerCase();
