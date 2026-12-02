@@ -521,6 +521,68 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     }
   }
 
+  List<_TestBatchMarkStudent> get _studentsWithMarks => _students.where((student) {
+    final value = student.marks.text.trim().toUpperCase();
+    return value.isNotEmpty && value != 'A';
+  }).toList();
+
+  List<_TestBatchMarkStudent> get _absentStudents => _students.where(
+    (student) => student.marks.text.trim().toUpperCase() == 'A',
+  ).toList();
+
+  List<_TestBatchMarkStudent> get _studentsWithoutMarks => _students.where(
+    (student) => student.marks.text.trim().isEmpty,
+  ).toList();
+
+  Widget _markStudentCard(_TestBatchMarkStudent student) {
+    final readOnly = _hasExistingMarks && (!_isAdmin || !_editingExisting) && student.hasSavedMark;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(student.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Text(student.rollNo, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+          ])),
+          if (_hasExistingMarks && !_isAdmin && student.hasSavedMark)
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              TextButton(onPressed: _saving ? null : () => _requestMarkEdit(student), child: const Text('Request Edit')),
+              if (_approvedEditRequests.containsKey(student.rollNo.trim().toUpperCase()))
+                TextButton(onPressed: _saving ? null : () => _applyApprovedMarkEdit(student), child: const Text('Apply Approved')),
+            ]),
+          SizedBox(
+            width: 120,
+            child: TextField(
+              controller: student.marks,
+              readOnly: readOnly,
+              keyboardType: TextInputType.text,
+              textCapitalization: TextCapitalization.characters,
+              inputFormatters: [MarksEntryInputFormatter()],
+              onChanged: (raw) {
+                final value = raw.trim().toUpperCase();
+                final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString());
+                final number = int.tryParse(value);
+                if (maxMarks != null && number != null && number > maxMarks) {
+                  setState(() => _error = 'Warning: $number exceeds the maximum marks ($maxMarks). Enter a value from 0 to $maxMarks.');
+                } else if (_error?.contains('exceeds the maximum marks') == true) {
+                  setState(() => _error = null);
+                } else {
+                  setState(() {});
+                }
+              },
+              decoration: const InputDecoration(
+                hintText: '0 / A',
+                border: OutlineInputBorder(),
+                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   Widget _notice(String text, {required bool error}) => Container(
     margin: const EdgeInsets.only(bottom: 12),
     padding: const EdgeInsets.all(12),
@@ -631,42 +693,33 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
           padding: EdgeInsets.symmetric(vertical: 8),
           child: Row(children: [
             Expanded(child: Text('Student', style: TextStyle(fontWeight: FontWeight.w700))),
-            SizedBox(width: 120, child: Text('Marks (A if absent)', style: TextStyle(fontWeight: FontWeight.w700))),
+            SizedBox(width: 120, child: Text('Marks', style: TextStyle(fontWeight: FontWeight.w700))),
           ]),
         ),
-        ..._students.map((student) => Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(student.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                Text(student.rollNo, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-              ])),
-              if (_hasExistingMarks && !_isAdmin && student.hasSavedMark)
-                Column(mainAxisSize: MainAxisSize.min, children: [
-                  TextButton(onPressed: _saving ? null : () => _requestMarkEdit(student), child: const Text('Request Edit')),
-                  if (_approvedEditRequests.containsKey(student.rollNo.trim().toUpperCase()))
-                    TextButton(onPressed: _saving ? null : () => _applyApprovedMarkEdit(student), child: const Text('Apply Approved')),
-                ]),
-              SizedBox(
-                width: 120,
-                child: TextField(
-                  controller: student.marks,
-                  readOnly: _hasExistingMarks && (!_isAdmin || !_editingExisting) && student.hasSavedMark,
-                  keyboardType: TextInputType.text,
-                  textCapitalization: TextCapitalization.characters,
-                  inputFormatters: [MarksEntryInputFormatter()],
-                  decoration: const InputDecoration(
-                    hintText: '0 / A',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  ),
-                ),
-              ),
-            ]),
+        if (_studentsWithMarks.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('Marks Entered (${_studentsWithMarks.length})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.primary)),
           ),
-        )),
+          ..._studentsWithMarks.map(_markStudentCard),
+        ],
+        if (_absentStudents.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('Absentees (${_absentStudents.length})',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.red.shade700)),
+          ),
+          ..._absentStudents.map(_markStudentCard),
+        ],
+        if (_studentsWithoutMarks.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text('Marks Not Entered (${_studentsWithoutMarks.length})',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          ..._studentsWithoutMarks.map(_markStudentCard),
+        ],
         const SizedBox(height: 8),
         if (!_hasExistingMarks || (_isAdmin && (_editingExisting || _students.any((s) => !s.hasSavedMark))) || (!_isAdmin && _students.any((s) => !s.hasSavedMark)))
           ElevatedButton(onPressed: _saving ? null : _saveMarks,
