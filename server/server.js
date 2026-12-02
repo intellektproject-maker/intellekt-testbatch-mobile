@@ -472,7 +472,8 @@ app.get('/test-batch/student/:rollNo', async (req, res) => {
     );
     const attendanceResult = await pool.query(
       `SELECT a.attendance_date, a.status, a.marked_by_name,
-              a.updated_by_name, a.test_code,
+              COALESCE(a.updated_by_name, a.marked_by_name) AS edited_by_name,
+              a.updated_at AS edited_at, a.test_code,
               CASE t.subject_id WHEN 1 THEN 'Mathematics'
                    WHEN 2 THEN 'Physics' ELSE 'Test' END AS subject_name
        FROM public.test_batch_subject_test_attendance a
@@ -522,7 +523,8 @@ app.get('/test-batch/attendance/:rollNo', async (req, res) => {
     await ensureTestBatchSubjectTestsTable(pool);
     const result = await pool.query(
       `SELECT a.attendance_date, a.status, a.marked_by_name,
-              a.updated_by_name, a.test_code,
+              COALESCE(a.updated_by_name, a.marked_by_name) AS edited_by_name,
+              a.updated_at AS edited_at, a.test_code,
               CASE t.subject_id WHEN 1 THEN 'Mathematics'
                    WHEN 2 THEN 'Physics' ELSE 'Test' END AS subject_name
        FROM public.test_batch_subject_test_attendance a
