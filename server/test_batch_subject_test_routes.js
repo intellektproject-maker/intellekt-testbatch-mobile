@@ -68,7 +68,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       ON ${REG_TABLE} (UPPER(TRIM(roll_no)), test_date)
   `);
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS public.test_batch_attendance (
+    CREATE TABLE IF NOT EXISTS public.test_batch_subject_test_attendance (
       id BIGSERIAL PRIMARY KEY, roll_no VARCHAR(64) NOT NULL,
       attendance_date DATE NOT NULL, test_code VARCHAR(64) NOT NULL,
       status VARCHAR(10) NOT NULL CHECK (status IN ('Present', 'Absent')),
@@ -77,7 +77,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
     )
   `);
   await pool.query(`
-    ALTER TABLE public.test_batch_attendance
+    ALTER TABLE public.test_batch_subject_test_attendance
       ADD COLUMN IF NOT EXISTS roll_no VARCHAR(64),
       ADD COLUMN IF NOT EXISTS attendance_date DATE,
       ADD COLUMN IF NOT EXISTS test_code VARCHAR(64),
@@ -88,7 +88,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
   `);
   await pool.query(`
     CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_attendance_roll_date_test
-      ON public.test_batch_attendance (roll_no, attendance_date, test_code)
+      ON public.test_batch_subject_test_attendance (roll_no, attendance_date, test_code)
   `);
 }
 
@@ -501,7 +501,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           NULL::TEXT AS registered_slot_start, NULL::TEXT AS registered_slot_end
         FROM ${REG_TABLE} r
         JOIN ${TABLE} t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
-        LEFT JOIN public.test_batch_attendance a
+        LEFT JOIN public.test_batch_subject_test_attendance a
           ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
           AND a.attendance_date = r.test_date
           AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
@@ -528,7 +528,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         FROM ${REG_TABLE} r
         JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no))
         JOIN ${TABLE} t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
-        LEFT JOIN public.test_batch_attendance a
+        LEFT JOIN public.test_batch_subject_test_attendance a
           ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
           AND a.attendance_date = r.test_date
           AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
@@ -570,7 +570,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         );
         if (!registered.rows.length) throw Object.assign(new Error(roll + ' is not registered for this test on the selected date.'), { statusCode: 403 });
         await client.query(
-          `INSERT INTO public.test_batch_attendance (roll_no, attendance_date, test_code, status, marked_by_name, updated_by_name, updated_at)
+          `INSERT INTO public.test_batch_subject_test_attendance (roll_no, attendance_date, test_code, status, marked_by_name, updated_by_name, updated_at)
            VALUES ($1, $2::date, $3, $4, $5, $5, CURRENT_TIMESTAMP)
            ON CONFLICT (roll_no, attendance_date, test_code)
            DO UPDATE SET status = EXCLUDED.status, updated_by_name = EXCLUDED.updated_by_name, updated_at = CURRENT_TIMESTAMP`,
