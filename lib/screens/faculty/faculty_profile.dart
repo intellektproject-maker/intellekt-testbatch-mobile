@@ -11,7 +11,7 @@ import 'faculty_tasks_screen.dart';
 import 'test_batch_student_status_screen.dart';
 import 'test_batch_admin_actions_screen.dart';
 import 'test_batch_students_screen.dart';
-import 'regular_edit_requests_screen.dart';
+import 'test_batch_edit_requests_screen.dart';
 import '../../routes/app_routes.dart';
 
 class FacultyProfile extends StatefulWidget {
@@ -580,11 +580,11 @@ class _FacultyProfileState extends State<FacultyProfile> {
       tools.addAll([
         _TeachingToolCard(
           icon: Icons.rule_outlined,
-          title: 'Edit Requests',
-          subtitle: 'Review faculty requests to edit attendance and marks',
+          title: 'Test Batch Edit Requests',
+          subtitle: 'Review Test Batch faculty requests to edit marks and attendance',
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => RegularEditRequestsScreen(userId: _id),
+              builder: (_) => TestBatchEditRequestsScreen(userId: _id),
             ),
           ),
         ),
