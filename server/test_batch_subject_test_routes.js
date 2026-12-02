@@ -601,6 +601,15 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         (record_type,roll_no,student_name,test_code,attendance_date,original_value,requested_value,requested_by,requested_by_name)
         VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9) RETURNING *`,
         [type, rollNo, student.rows[0].name, testCode || null, attendanceDate || null, original, requestedValue, facultyId, faculty.rows[0].name]);
+      // Notifications are best-effort: the request itself must still succeed
+      // on a clean Test Batch database without legacy notification tables.
+      try {
+        const notice = faculty.rows[0].name + ' requested edit approval for ' + rollNo + ' (' + type + ').';
+        await pool.query(`INSERT INTO faculty_notifications (faculty_id,module_name,message)
+          VALUES ('IG001','record-edit-request',$1),('IG002','record-edit-request',$1)`, [notice]);
+      } catch (notificationError) {
+        console.warn('Test Batch edit request notification skipped:', notificationError.message);
+      }
       return res.status(201).json({ message: 'Edit request sent to admins.', request: inserted.rows[0] });
     } catch (error) {
       console.error('POST Test Batch edit request error:', error);
