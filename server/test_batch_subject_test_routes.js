@@ -714,7 +714,16 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     try {
       const testResult = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to FROM public.tests t WHERE UPPER(TRIM(t.test_code)) = $1 AND t.subject_based_flow = TRUE AND t.subject_id IN (1,2) LIMIT 1", [testCode]);
       if (!testResult.rows.length) return res.status(404).json({ error: 'Posted subject test not found.' });
-      const studentsResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1 ORDER BY UPPER(TRIM(r.roll_no))", [testCode]);
+      const studentsResult = await pool.query(`SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name,
+        a.status AS attendance_status, TO_CHAR(r.test_date, 'YYYY-MM-DD') AS attendance_date
+      FROM public.test_batch_subject_test_registrations r
+      JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no))
+      LEFT JOIN public.test_batch_subject_test_attendance a
+        ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
+       AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
+       AND a.attendance_date = r.test_date
+      WHERE UPPER(TRIM(r.test_code)) = $1
+      ORDER BY UPPER(TRIM(r.roll_no))`, [testCode]);
       if (!studentsResult.rows.length) return res.status(404).json({ error: 'No registered students for this test.' });
       const marksResult = await pool.query("SELECT UPPER(TRIM(roll_no)) AS roll_no, marks_obtained, total_marks FROM public.marks WHERE UPPER(TRIM(test_code)) = $1", [testCode]);
       return res.json({ test: testResult.rows[0], students: studentsResult.rows, marks: marksResult.rows });
@@ -747,6 +756,32 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const registered = new Map(registeredResult.rows.map(row => [String(row.roll_no).toUpperCase(), String(row.name || '')]));
       const unregistered = records.find(row => !registered.has(row.rollNo));
       if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
+
+      // Server-side attendance gate: marks are only accepted after attendance
+      // exists for this exact registered test/date and the student is Present.
+      // Admin must correct attendance first if a student was marked Absent.
+      for (const row of records) {
+        const attendanceCheck = await pool.query(
+          `SELECT a.status, TO_CHAR(r.test_date, 'YYYY-MM-DD') AS test_date
+           FROM public.test_batch_subject_test_registrations r
+           LEFT JOIN public.test_batch_subject_test_attendance a
+             ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
+            AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
+            AND a.attendance_date = r.test_date
+           WHERE UPPER(TRIM(r.roll_no)) = $1
+             AND UPPER(TRIM(r.test_code)) = $2
+           ORDER BY r.test_date DESC
+           LIMIT 1`,
+          [row.rollNo, testCode]
+        );
+        const attendanceStatus = String(attendanceCheck.rows[0]?.status || '').toLowerCase();
+        if (attendanceStatus !== 'present') {
+          const reason = attendanceStatus === 'absent'
+            ? 'is marked Absent. Admin must correct attendance to Present before entering marks.'
+            : 'has no saved attendance for this test. Save attendance as Present before entering marks.';
+          return res.status(409).json({ error: row.rollNo + ' ' + reason });
+        }
+      }
 
       const client = await pool.connect();
       try {
