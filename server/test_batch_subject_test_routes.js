@@ -89,6 +89,18 @@ async function ensureTestBatchSubjectTestsTable(pool) {
   // Repair a possibly stale index left by earlier attendance schema versions.
   // PostgreSQL ON CONFLICT needs a unique index on these exact columns.
   await pool.query(`
+    DO $
+    BEGIN
+      IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'uq_test_batch_attendance_roll_date_test'
+          AND conrelid = 'public.test_batch_subject_test_attendance'::regclass
+      ) THEN
+        ALTER TABLE public.test_batch_subject_test_attendance
+          DROP CONSTRAINT uq_test_batch_attendance_roll_date_test;
+      END IF;
+    END
+    $;
     DROP INDEX IF EXISTS public.uq_test_batch_attendance_roll_date_test
   `);
   // If earlier versions saved duplicate attendance rows, keep the most recently
