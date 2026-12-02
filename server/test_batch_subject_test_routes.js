@@ -449,7 +449,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
   async function authorizeMarkEntry(req, res) {
     const facultyId = String(req.query.adminId ?? req.body?.adminId ?? '').trim().toUpperCase();
-    if (!/^IG\\d{3,}$/.test(facultyId)) {
+    if (!/^IG\d{3,}$/.test(facultyId)) {
       res.status(403).json({ error: 'Faculty/admin access is required.' });
       return null;
     }
@@ -611,7 +611,7 @@ module.exports = { ensureTestBatchSubjectTestsTable, registerTestBatchSubjectTes
   app.get('/test-batch/attendance', async (req, res) => {
     if (!await authorizeMarkEntry(req, res)) return;
     const date = String(req.query.date || '').trim();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return res.status(400).json({ error: 'A valid writing date is required.' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'A valid writing date is required.' });
     try {
       const result = await pool.query(`
         SELECT UPPER(TRIM(r.roll_no)) AS roll_no, s.name, s.class, s.board,
@@ -739,7 +739,7 @@ module.exports = { ensureTestBatchSubjectTestsTable, registerTestBatchSubjectTes
     if (!facultyId) return;
     const date = String(req.body?.attendanceDate || '').trim();
     const raw = Array.isArray(req.body?.records) ? req.body.records : [];
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !raw.length) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !raw.length) {
       return res.status(400).json({ error: 'Writing date and attendance records are required.' });
     }
     const client = await pool.connect();
