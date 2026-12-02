@@ -628,13 +628,25 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           [roll, testCode, date]
         );
         if (!registered.rows.length) throw Object.assign(new Error(roll + ' is not registered for this test on the selected date.'), { statusCode: 403 });
-        await client.query(
-          `INSERT INTO public.test_batch_subject_test_attendance (roll_no, attendance_date, test_code, status, marked_by_name, updated_by_name, updated_at)
-           VALUES ($1, $2::date, $3, $4, $5, $5, CURRENT_TIMESTAMP)
-           ON CONFLICT (roll_no, attendance_date, test_code)
-           DO UPDATE SET status = EXCLUDED.status, updated_by_name = EXCLUDED.updated_by_name, updated_at = CURRENT_TIMESTAMP`,
+        // Update an existing attendance row first. This avoids relying on a
+        // possibly stale/mismatched ON CONFLICT index in previously initialized
+        // Test Batch databases.
+        const updated = await client.query(
+          `UPDATE public.test_batch_subject_test_attendance
+           SET status = $4, updated_by_name = $5, updated_at = CURRENT_TIMESTAMP
+           WHERE UPPER(TRIM(roll_no)) = $1
+             AND attendance_date = $2::date
+             AND UPPER(TRIM(test_code)) = $3`,
           [roll, date, testCode, status, facultyId]
         );
+        if (updated.rowCount === 0) {
+          await client.query(
+            `INSERT INTO public.test_batch_subject_test_attendance
+              (roll_no, attendance_date, test_code, status, marked_by_name, updated_by_name, updated_at)
+             VALUES ($1, $2::date, $3, $4, $5, $5, CURRENT_TIMESTAMP)`,
+            [roll, date, testCode, status, facultyId]
+          );
+        }
         saved++;
       }
       await client.query('COMMIT');
