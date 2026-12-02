@@ -507,8 +507,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           if (!Number.isInteger(mark) || mark < 0 || mark > maxMarks) return res.status(400).json({ error: 'Marks for ' + row.rollNo + ' must be a whole number from 0 to ' + maxMarks + ', or A.' });
         }
       }
-      const registeredResult = await pool.query("SELECT DISTINCT UPPER(TRIM(roll_no)) AS roll_no FROM public.test_batch_subject_test_registrations WHERE UPPER(TRIM(test_code)) = $1", [testCode]);
-      const registered = new Set(registeredResult.rows.map(row => String(row.roll_no).toUpperCase()));
+      const registeredResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1", [testCode]);
+      const registered = new Map(registeredResult.rows.map(row => [String(row.roll_no).toUpperCase(), String(row.name || '')]));
       const unregistered = records.find(row => !registered.has(row.rollNo));
       if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
 
@@ -520,9 +520,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           const existing = await client.query("SELECT roll_no FROM public.marks WHERE UPPER(TRIM(roll_no)) = $1 AND UPPER(TRIM(test_code)) = $2 LIMIT 1 FOR UPDATE", [row.rollNo, testCode]);
           if (existing.rows.length) {
             if (!['IG001', 'IG002'].includes(facultyId)) throw Object.assign(new Error('Marks already saved for ' + row.rollNo + '; admin approval is required to edit.'), { statusCode: 409 });
-            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2 WHERE UPPER(TRIM(roll_no)) = $3 AND UPPER(TRIM(test_code)) = $4", [row.value, maxMarks, row.rollNo, testCode]);
+            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2, comments = $3 WHERE UPPER(TRIM(roll_no)) = $4 AND UPPER(TRIM(test_code)) = $5", [row.value, maxMarks, row.value === 'A' ? 'Absent' : null, row.rollNo, testCode]);
           } else {
-            await client.query("INSERT INTO public.marks (roll_no, test_code, marks_obtained, total_marks) VALUES ($1, $2, $3, $4)", [row.rollNo, testCode, row.value, maxMarks]);
+            await client.query("INSERT INTO public.marks (roll_no, student_name, test_code, marks_obtained, comments, total_marks) VALUES ($1, $2, $3, $4, $5, $6)", [row.rollNo, registered.get(row.rollNo), testCode, row.value, row.value === 'A' ? 'Absent' : null, maxMarks]);
           }
           savedCount++;
         }
