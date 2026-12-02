@@ -53,7 +53,7 @@ class _TestBatchEditRequestsScreenState
     if (error is DioException) {
       final data = error.response?.data;
       if (data is Map) {
-        final message = (data['error'] ?? data['message'])?.toString().trim();
+        final message = (data['detail'] ?? data['error'] ?? data['message'])?.toString().trim();
         if (message != null && message.isNotEmpty) return message;
       }
       if (data is String && data.trim().isNotEmpty) return data.trim();
