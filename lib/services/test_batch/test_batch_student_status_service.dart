@@ -108,6 +108,7 @@ class TestBatchStudentStatusService {
     String? className,
     String? board,
     String? seriesId,
+    String? testCode,
   }) async {
     final response = await _api.get(
       '/test-batch/student-status',
@@ -157,6 +158,8 @@ class TestBatchStudentStatusService {
       if (normalizedBoard.isNotEmpty && parsedBoard != normalizedBoard) continue;
       if (seriesId != null && seriesId.isNotEmpty &&
           test['test_series_id']?.toString() != seriesId) continue;
+      if (testCode != null && testCode.trim().isNotEmpty &&
+          code.toUpperCase() != testCode.trim().toUpperCase()) continue;
       uniqueTests.putIfAbsent(code.toUpperCase(), () => test);
     }
     final filteredTests = uniqueTests.values.toList()
@@ -188,7 +191,6 @@ class TestBatchStudentStatusService {
     final requestedCategory = category.trim().toLowerCase();
     for (final test in filteredTests) {
       final code = test['test_code']?.toString().trim() ?? '';
-      final subject = test['subject_name']?.toString().trim().toLowerCase() ?? '';
       final registeredRolls = <String>{};
       for (final entry in registrationsByKey.entries) {
         if (!entry.key.startsWith('${code.toUpperCase()}|')) continue;
@@ -196,12 +198,6 @@ class TestBatchStudentStatusService {
         final roll = registration['roll_no']?.toString().trim().toUpperCase() ?? '';
         final student = studentsByRoll[roll] ?? registration;
         registeredRolls.add(roll);
-        final subjects = student['subjects']?.toString().trim().toLowerCase() ?? '';
-        final subjectEligible =
-            (subject.contains('math') && (subjects == 'mathematics' || subjects == 'both')) ||
-            (subject.contains('physics') && (subjects == 'physics' || subjects == 'both'));
-        if (!subjectEligible) continue;
-
         final attendance = registration['attendance_status']?.toString().trim().toLowerCase() ?? '';
         final resolvedCategory = attendance == 'present'
             ? 'completed'
@@ -225,11 +221,6 @@ class TestBatchStudentStatusService {
         for (final student in students) {
           final roll = student['roll_no']?.toString().trim().toUpperCase() ?? '';
           if (roll.isEmpty || registeredRolls.contains(roll)) continue;
-          final subjects = student['subjects']?.toString().trim().toLowerCase() ?? '';
-          final subjectEligible =
-              (subject.contains('math') && (subjects == 'mathematics' || subjects == 'both')) ||
-              (subject.contains('physics') && (subjects == 'physics' || subjects == 'both'));
-          if (!subjectEligible) continue;
           final merged = <String, dynamic>{...student};
           merged['test_code'] = test['test_code'];
           merged['subject_name'] = test['subject_name'];
@@ -251,15 +242,14 @@ class TestBatchStudentStatusService {
     String? testCode,
   }) async {
     try {
-      if (category != null &&
-          category.isNotEmpty &&
-          (testCode == null || testCode.trim().isEmpty)) {
+      if (category != null && category.isNotEmpty) {
         return await _fetchAggregateStatus(
           adminId: adminId,
           category: category,
           className: className,
           board: board,
           seriesId: seriesId,
+          testCode: testCode,
         );
       }
 
