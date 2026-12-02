@@ -521,7 +521,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     try {
       const result = await pool.query(`
         SELECT UPPER(TRIM(r.roll_no)) AS roll_no, s.name, s.class, s.board,
-          UPPER(TRIM(r.test_code)) AS test_code,
+          UPPER(TRIM(r.test_code)) AS test_code, UPPER(TRIM(r.test_code)) AS test_codes,
           CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name,
           TO_CHAR(r.test_date, 'YYYY-MM-DD') AS attendance_date,
           a.status, a.marked_by_name, a.updated_by_name
