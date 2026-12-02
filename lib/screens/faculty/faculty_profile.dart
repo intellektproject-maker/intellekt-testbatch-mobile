@@ -541,11 +541,16 @@ class _FacultyProfileState extends State<FacultyProfile> {
             ),
             if (_isAdmin)
               ListTile(
-                leading: const Icon(Icons.mark_email_unread_outlined, color: AppColors.primary),
-                title: const Text('Requests'),
+                leading: const Icon(Icons.rule_outlined, color: AppColors.primary),
+                title: const Text('Test Batch Edit Requests'),
+                subtitle: const Text('Review marks and attendance edit approvals'),
                 onTap: () {
                   Navigator.of(context).pop();
-                  context.push(AppRoutes.facultyEnquiriesRequests);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TestBatchEditRequestsScreen(userId: _id),
+                    ),
+                  );
                 },
               ),
           ],
