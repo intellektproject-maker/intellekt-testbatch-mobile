@@ -189,12 +189,10 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const testResult = await pool.query(
         `SELECT t.test_code, t.class, t.board, t.subject_id,
                 t.test_date_from, t.test_date_to,
-                COALESCE(NULLIF(TRIM(s.subject_name), ''),
-                  CASE WHEN t.subject_id = 1 THEN 'Mathematics'
-                       WHEN t.subject_id = 2 THEN 'Physics'
-                       ELSE 'Subject ' || t.subject_id::TEXT END) AS subject_name
+                CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                     WHEN t.subject_id = 2 THEN 'Physics'
+                     ELSE 'Subject ' || t.subject_id::TEXT END AS subject_name
          FROM ${TABLE} t
-         LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
          WHERE UPPER(TRIM(t.test_code)) = $1
            AND t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
