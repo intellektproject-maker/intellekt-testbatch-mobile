@@ -565,14 +565,14 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const requestedValue = String(req.body?.requested_value ?? '').trim();
     const testCode = String(req.body?.test_code || '').trim().toUpperCase();
     const attendanceDate = String(req.body?.attendance_date || '').trim();
-    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) {
+    if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) {
       return res.status(403).json({ error: 'Only faculty can request edit approval.' });
     }
-    if (!['marks','attendance'].includes(type) || !/^IA\\d{3,}$/.test(rollNo) || !requestedValue) {
+    if (!['marks','attendance'].includes(type) || !/^IA\d{3,}$/.test(rollNo) || !requestedValue) {
       return res.status(400).json({ error: 'A valid record type, student roll number and requested value are required.' });
     }
     if (type === 'marks' && !testCode) return res.status(400).json({ error: 'Test code is required for marks edit requests.' });
-    if (type === 'attendance' && !/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDate)) {
+    if (type === 'attendance' && !/^\d{4}-\d{2}-\d{2}$/.test(attendanceDate)) {
       return res.status(400).json({ error: 'Attendance date must use YYYY-MM-DD.' });
     }
     try {
@@ -586,7 +586,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         if (!existing.rows.length) return res.status(404).json({ error: 'Saved marks record not found.' });
         original = String(existing.rows[0].marks_obtained ?? '');
       } else {
-        const existing = await pool.query('SELECT status FROM public.test_batch_subject_test_attendance WHERE UPPER(TRIM(roll_no))=$1 AND attendance_date=$2::date AND ($3='' OR UPPER(TRIM(test_code))=$3) LIMIT 1', [rollNo, attendanceDate, testCode]);
+        const existing = await pool.query("SELECT status FROM public.test_batch_subject_test_attendance WHERE UPPER(TRIM(roll_no))=$1 AND attendance_date=$2::date AND ($3 = '' OR UPPER(TRIM(test_code))=$3) LIMIT 1", [rollNo, attendanceDate, testCode]);
         if (!existing.rows.length) return res.status(404).json({ error: 'Saved attendance record not found for this date.' });
         original = String(existing.rows[0].status ?? '');
       }
@@ -623,7 +623,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
   app.get('/test-batch/record-edit-requests/mine', async (req, res) => {
     const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
-    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     try {
       const result = await pool.query(`SELECT * FROM ${editRequestTable}
         WHERE UPPER(TRIM(requested_by))=$1 ORDER BY created_at DESC`, [facultyId]);
@@ -636,7 +636,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
   app.get('/test-batch/record-edit-requests/approved', async (req, res) => {
     const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
-    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     try {
       const result = await pool.query(`SELECT * FROM ${editRequestTable}
         WHERE UPPER(TRIM(requested_by))=$1 AND status='Approved' ORDER BY created_at DESC`, [facultyId]);
@@ -667,7 +667,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
   app.post('/test-batch/record-edit-requests/:id/apply', async (req, res) => {
     const facultyId = String(req.body?.facultyId || '').trim().toUpperCase();
-    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
