@@ -86,8 +86,28 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(128),
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   `);
+  // Repair a possibly stale index left by earlier attendance schema versions.
+  // PostgreSQL ON CONFLICT needs a unique index on these exact columns.
   await pool.query(`
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_attendance_roll_date_test
+    DROP INDEX IF EXISTS public.uq_test_batch_attendance_roll_date_test
+  `);
+  // If earlier versions saved duplicate attendance rows, keep the most recently
+  // updated row before rebuilding the unique index.
+  await pool.query(`
+    WITH ranked AS (
+      SELECT id,
+             ROW_NUMBER() OVER (
+               PARTITION BY roll_no, attendance_date, test_code
+               ORDER BY updated_at DESC NULLS LAST, id DESC
+             ) AS row_num
+      FROM public.test_batch_subject_test_attendance
+    )
+    DELETE FROM public.test_batch_subject_test_attendance a
+    USING ranked r
+    WHERE a.id = r.id AND r.row_num > 1
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX uq_test_batch_attendance_roll_date_test
       ON public.test_batch_subject_test_attendance (roll_no, attendance_date, test_code)
   `);
 
