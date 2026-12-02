@@ -348,22 +348,7 @@ class _TestBatchStudentStatusScreenState extends State<TestBatchStudentStatusScr
           const SizedBox(height: 6),
           _dropdown('Select Board', _board, _boards, _changeBoard),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String>(
-            key: ValueKey('test-series-menu-${seriesIds.join('|')}'),
-            initialValue: seriesIds.contains(_seriesId) ? _seriesId : null,
-            isExpanded: true,
-            decoration: const InputDecoration(
-                labelText: 'Select Test Series',
-                border: OutlineInputBorder()),
-            items: seriesById.values.map((e) {
-              final id = e['id']?.toString().trim() ?? '';
-              return DropdownMenuItem(
-                  value: id, child: Text(e['name']?.toString() ?? id));
-            }).toList(),
-            onChanged: _changeSeries,
-          ),
-          const SizedBox(height: 6),
-          const SizedBox(height: 6),
+
           DropdownButtonFormField<String>(
             key: ValueKey('writing-date-menu-${_writingDateOptions().join('|')}'),
             initialValue: _writingDateOptions().contains(_writingDate) ? _writingDate : null,
