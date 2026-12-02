@@ -90,6 +90,28 @@ async function ensureTestBatchSubjectTestsTable(pool) {
     CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_attendance_roll_date_test
       ON public.test_batch_subject_test_attendance (roll_no, attendance_date, test_code)
   `);
+
+  // Subject-based Test Batch marks are stored in this isolated test database.
+  // Keep the table independent of the legacy Regular Batch schema.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.marks (
+      id BIGSERIAL PRIMARY KEY,
+      roll_no VARCHAR(64) NOT NULL,
+      test_code VARCHAR(64) NOT NULL,
+      marks_obtained VARCHAR(20) NOT NULL,
+      comments TEXT,
+      total_marks NUMERIC(10,2) NOT NULL,
+      subject_name VARCHAR(150),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT uq_subject_test_batch_mark UNIQUE (roll_no, test_code)
+    )
+  `);
+  await pool.query(`
+    ALTER TABLE public.marks
+      ADD COLUMN IF NOT EXISTS subject_name VARCHAR(150),
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  `);
 }
 
 function registerTestBatchSubjectTestRoutes(app, pool) {
@@ -641,7 +663,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       return res.status(400).json({ error: 'Enter one valid marks value for each selected registered student.' });
     }
     try {
-      const testResult = await pool.query("SELECT total_marks FROM public.tests WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE LIMIT 1", [testCode]);
+      const testResult = await pool.query("SELECT total_marks, CASE subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name FROM public.tests WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE LIMIT 1", [testCode]);
       if (!testResult.rows.length) return res.status(404).json({ error: 'Subject-based test not found.' });
       const maxMarks = Number(testResult.rows[0].total_marks);
       for (const row of records) {
@@ -663,9 +685,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           const existing = await client.query("SELECT roll_no FROM public.marks WHERE UPPER(TRIM(roll_no)) = $1 AND UPPER(TRIM(test_code)) = $2 LIMIT 1 FOR UPDATE", [row.rollNo, testCode]);
           if (existing.rows.length) {
             if (!['IG001', 'IG002'].includes(facultyId)) throw Object.assign(new Error('Marks already saved for ' + row.rollNo + '; admin approval is required to edit.'), { statusCode: 409 });
-            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2, comments = $3 WHERE UPPER(TRIM(roll_no)) = $4 AND UPPER(TRIM(test_code)) = $5", [row.value, maxMarks, row.value === 'A' ? 'Absent' : null, row.rollNo, testCode]);
+            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2, comments = $3, subject_name = $4, updated_at = CURRENT_TIMESTAMP WHERE UPPER(TRIM(roll_no)) = $5 AND UPPER(TRIM(test_code)) = $6", [row.value, maxMarks, row.value === 'A' ? 'Absent' : null, testResult.rows[0].subject_name, row.rollNo, testCode]);
           } else {
-            await client.query("INSERT INTO public.marks (roll_no, test_code, marks_obtained, comments, total_marks) VALUES ($1, $2, $3, $4, $5)", [row.rollNo, testCode, row.value, row.value === 'A' ? 'Absent' : null, maxMarks]);
+            await client.query("INSERT INTO public.marks (roll_no, test_code, marks_obtained, comments, total_marks, subject_name) VALUES ($1, $2, $3, $4, $5, $6)", [row.rollNo, testCode, row.value, row.value === 'A' ? 'Absent' : null, maxMarks, testResult.rows[0].subject_name]);
           }
           savedCount++;
         }
