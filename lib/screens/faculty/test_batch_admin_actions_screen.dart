@@ -859,8 +859,8 @@ class _AttendanceTabState extends State<_AttendanceTab> {
 
   String get _dateString => '${_date.year.toString().padLeft(4, '0')}-${_date.month.toString().padLeft(2, '0')}-${_date.day.toString().padLeft(2, '0')}';
 
-  Future<void> _load() async {
-    setState(() { _loading = true; _error = null; _message = null; });
+  Future<void> _load({bool clearMessage = true}) async {
+    setState(() { _loading = true; _error = null; if (clearMessage) _message = null; });
     try {
       final response = await widget.api.get('/test-batch/attendance', queryParameters: {'adminId': widget.adminId, 'date': _dateString});
       final data = response.data;
@@ -904,11 +904,14 @@ class _AttendanceTabState extends State<_AttendanceTab> {
         'status': _status[(s['roll_no'] ?? '').toString()],
       }).toList();
       if (records.isEmpty) { setState(() => _message = 'No new attendance entries to save. Use Request Edit for saved records.'); return; }
-      await widget.api.post('/test-batch/attendance', data: {'adminId': widget.adminId, 'attendanceDate': _dateString, 'records': records});
-      // Reload from the server to confirm the saved status, then show the
-      // success message. _load clears messages at its start, so set it after.
-      await _load();
-      if (mounted) setState(() => _message = 'Attendance saved successfully for ${records.length} student(s).');
+      final response = await widget.api.post('/test-batch/attendance', data: {'adminId': widget.adminId, 'attendanceDate': _dateString, 'records': records});
+      final savedCount = response.data is Map
+          ? int.tryParse((response.data['saved_count'] ?? records.length).toString()) ?? records.length
+          : records.length;
+      // Re-read from the API without clearing the confirmation. The radio
+      // selection is then populated from the server's saved status.
+      await _load(clearMessage: false);
+      if (mounted) setState(() => _message = 'Saved successfully: $savedCount attendance record(s). Present/Absent status is now confirmed from the server.');
     } catch (e) { if (mounted) setState(() => _error = _messageOfError(e)); }
     finally { if (mounted) setState(() => _saving = false); }
   }
@@ -994,6 +997,24 @@ class _AttendanceTabState extends State<_AttendanceTab> {
                   ),
                 ),
               ),
+              if (savedStatus != null)
+                Padding(
+                  padding: const EdgeInsets.only(top:  4, bottom: 6),
+                  child: Row(
+                    children: [
+                      Icon(Icons.verified, size: 18, color: Colors.green.shade700),
+                      const SizedBox(width: 6),
+                      Text('Saved attendance: $savedStatus',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: Colors.green.shade800)),
+                    ],
+                  ),
+                )
+              else
+                const Padding(
+                  padding: EdgeInsets.only(top: 4, bottom: 6),
+                  child: Text('Not saved yet — select Present or Absent, then tap Save attendance.',
+                      style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                ),
               if (hasPendingRequest)
                 const Padding(
                   padding: EdgeInsets.only(top: 6),
