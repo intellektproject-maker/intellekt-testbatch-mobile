@@ -4894,11 +4894,18 @@ async function startServer() {
 	await ensureFacultyNotificationTaskIdColumn();
 	await ensureTestBatchSubjectTestsTable(pool);
 	await ensureStudentDeviceTokensTable();
-	notificationWorker = createNotificationWorker({
-		pool,
-		sendPushToStudent
-	});
-	notificationWorker.start();
+	// The isolated Test Batch service does not have legacy fee/task/event
+	// tables. Keep the legacy worker opt-in so it cannot query those tables
+	// or flood the Test Batch deployment logs.
+	if (process.env.ENABLE_LEGACY_NOTIFICATION_WORKER === 'true') {
+		notificationWorker = createNotificationWorker({
+			pool,
+			sendPushToStudent
+		});
+		notificationWorker.start();
+	} else {
+		console.log('Legacy notification worker disabled for isolated Test Batch service');
+	}
 	server = app.listen(PORT, '0.0.0.0', () => {
 		console.log(`Server running on port ${PORT}`);
 	});
