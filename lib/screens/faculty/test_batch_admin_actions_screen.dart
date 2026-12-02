@@ -905,8 +905,10 @@ class _AttendanceTabState extends State<_AttendanceTab> {
       }).toList();
       if (records.isEmpty) { setState(() => _message = 'No new attendance entries to save. Use Request Edit for saved records.'); return; }
       await widget.api.post('/test-batch/attendance', data: {'adminId': widget.adminId, 'attendanceDate': _dateString, 'records': records});
-      if (mounted) setState(() => _message = 'Attendance saved for ${records.length} student(s).');
+      // Reload from the server to confirm the saved status, then show the
+      // success message. _load clears messages at its start, so set it after.
       await _load();
+      if (mounted) setState(() => _message = 'Attendance saved successfully for ${records.length} student(s).');
     } catch (e) { if (mounted) setState(() => _error = _messageOfError(e)); }
     finally { if (mounted) setState(() => _saving = false); }
   }
