@@ -144,6 +144,36 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       ADD COLUMN IF NOT EXISTS subject_name VARCHAR(150),
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
   `);
+  // Isolated Test Batch faculty edit approvals; does not use Regular Batch tables.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.test_batch_record_edit_requests (
+      id BIGSERIAL PRIMARY KEY,
+      record_type VARCHAR(20) NOT NULL CHECK (record_type IN ('marks','attendance')),
+      roll_no VARCHAR(64) NOT NULL,
+      student_name VARCHAR(200),
+      test_code VARCHAR(64),
+      attendance_date DATE,
+      original_value TEXT,
+      requested_value TEXT NOT NULL,
+      requested_by VARCHAR(64) NOT NULL,
+      requested_by_name VARCHAR(200),
+      status VARCHAR(20) NOT NULL DEFAULT 'Pending'
+        CHECK (status IN ('Pending','Approved','Declined','Applied')),
+      review_note TEXT,
+      reviewed_by VARCHAR(64),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      reviewed_at TIMESTAMPTZ,
+      applied_at TIMESTAMPTZ
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_test_batch_edit_requests_status
+      ON public.test_batch_record_edit_requests(status, created_at DESC)
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_test_batch_edit_requests_requester
+      ON public.test_batch_record_edit_requests(requested_by, status)
+  `);
 }
 
 function registerTestBatchSubjectTestRoutes(app, pool) {
@@ -523,6 +553,161 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       return null;
     }
   }
+
+  // Test Batch edit requests: faculty requests, admins review, faculty applies.
+  const editRequestTable = 'public.test_batch_record_edit_requests';
+  const isTestBatchAdmin = id => ['IG001', 'IG002'].includes(String(id || '').trim().toUpperCase());
+
+  app.post('/test-batch/record-edit-requests', async (req, res) => {
+    const facultyId = String(req.body?.facultyId || '').trim().toUpperCase();
+    const type = String(req.body?.recordType || '').trim().toLowerCase();
+    const rollNo = String(req.body?.roll_no || '').trim().toUpperCase();
+    const requestedValue = String(req.body?.requested_value ?? '').trim();
+    const testCode = String(req.body?.test_code || '').trim().toUpperCase();
+    const attendanceDate = String(req.body?.attendance_date || '').trim();
+    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) {
+      return res.status(403).json({ error: 'Only faculty can request edit approval.' });
+    }
+    if (!['marks','attendance'].includes(type) || !/^IA\\d{3,}$/.test(rollNo) || !requestedValue) {
+      return res.status(400).json({ error: 'A valid record type, student roll number and requested value are required.' });
+    }
+    if (type === 'marks' && !testCode) return res.status(400).json({ error: 'Test code is required for marks edit requests.' });
+    if (type === 'attendance' && !/^\\d{4}-\\d{2}-\\d{2}$/.test(attendanceDate)) {
+      return res.status(400).json({ error: 'Attendance date must use YYYY-MM-DD.' });
+    }
+    try {
+      const faculty = await pool.query('SELECT name FROM public.faculty WHERE UPPER(TRIM(faculty_id))=$1 LIMIT 1', [facultyId]);
+      if (!faculty.rows.length) return res.status(403).json({ error: 'Faculty account not found.' });
+      const student = await pool.query('SELECT name FROM public.students WHERE UPPER(TRIM(roll_no))=$1 LIMIT 1', [rollNo]);
+      if (!student.rows.length) return res.status(404).json({ error: 'Test Batch student not found.' });
+      let original = null;
+      if (type === 'marks') {
+        const existing = await pool.query('SELECT marks_obtained FROM public.marks WHERE UPPER(TRIM(roll_no))=$1 AND UPPER(TRIM(test_code))=$2 LIMIT 1', [rollNo, testCode]);
+        if (!existing.rows.length) return res.status(404).json({ error: 'Saved marks record not found.' });
+        original = String(existing.rows[0].marks_obtained ?? '');
+      } else {
+        const existing = await pool.query('SELECT status FROM public.test_batch_subject_test_attendance WHERE UPPER(TRIM(roll_no))=$1 AND attendance_date=$2::date AND ($3='' OR UPPER(TRIM(test_code))=$3) LIMIT 1', [rollNo, attendanceDate, testCode]);
+        if (!existing.rows.length) return res.status(404).json({ error: 'Saved attendance record not found for this date.' });
+        original = String(existing.rows[0].status ?? '');
+      }
+      const pending = await pool.query(`SELECT id FROM ${editRequestTable}
+        WHERE record_type=$1 AND UPPER(TRIM(roll_no))=$2
+          AND COALESCE(UPPER(TRIM(test_code)),'')=$3
+          AND COALESCE(attendance_date,DATE '1900-01-01')=COALESCE($4::date,DATE '1900-01-01')
+          AND status IN ('Pending','Approved') LIMIT 1`,
+        [type, rollNo, testCode, attendanceDate || null]);
+      if (pending.rows.length) return res.status(409).json({ error: 'An edit request for this record is already pending or approved.' });
+      const inserted = await pool.query(`INSERT INTO ${editRequestTable}
+        (record_type,roll_no,student_name,test_code,attendance_date,original_value,requested_value,requested_by,requested_by_name)
+        VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9) RETURNING *`,
+        [type, rollNo, student.rows[0].name, testCode || null, attendanceDate || null, original, requestedValue, facultyId, faculty.rows[0].name]);
+      return res.status(201).json({ message: 'Edit request sent to admins.', request: inserted.rows[0] });
+    } catch (error) {
+      console.error('POST Test Batch edit request error:', error);
+      return res.status(500).json({ error: 'Unable to submit Test Batch edit request.' });
+    }
+  });
+
+  app.get('/test-batch/record-edit-requests', async (req, res) => {
+    const adminId = String(req.query.adminId || '').trim().toUpperCase();
+    if (!isTestBatchAdmin(adminId)) return res.status(403).json({ error: 'Only IG001 and IG002 can review edit requests.' });
+    try {
+      const result = await pool.query(`SELECT * FROM ${editRequestTable}
+        ORDER BY CASE WHEN status='Pending' THEN 0 ELSE 1 END, created_at DESC`);
+      return res.json({ requests: result.rows });
+    } catch (error) {
+      console.error('GET Test Batch edit requests error:', error);
+      return res.status(500).json({ error: 'Unable to load Test Batch edit requests.' });
+    }
+  });
+
+  app.get('/test-batch/record-edit-requests/mine', async (req, res) => {
+    const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
+    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    try {
+      const result = await pool.query(`SELECT * FROM ${editRequestTable}
+        WHERE UPPER(TRIM(requested_by))=$1 ORDER BY created_at DESC`, [facultyId]);
+      return res.json({ requests: result.rows });
+    } catch (error) {
+      console.error('GET my Test Batch edit requests error:', error);
+      return res.status(500).json({ error: 'Unable to load your Test Batch edit requests.' });
+    }
+  });
+
+  app.get('/test-batch/record-edit-requests/approved', async (req, res) => {
+    const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
+    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    try {
+      const result = await pool.query(`SELECT * FROM ${editRequestTable}
+        WHERE UPPER(TRIM(requested_by))=$1 AND status='Approved' ORDER BY created_at DESC`, [facultyId]);
+      return res.json(result.rows);
+    } catch (error) {
+      console.error('GET approved Test Batch edit requests error:', error);
+      return res.status(500).json({ error: 'Unable to load approved Test Batch edit requests.' });
+    }
+  });
+
+  app.put('/test-batch/record-edit-requests/:id/review', async (req, res) => {
+    const adminId = String(req.body?.adminId || '').trim().toUpperCase();
+    const decision = String(req.body?.decision || '').trim().toLowerCase();
+    if (!isTestBatchAdmin(adminId)) return res.status(403).json({ error: 'Only IG001 and IG002 can review edit requests.' });
+    if (!['approve','decline'].includes(decision)) return res.status(400).json({ error: 'Decision must be approve or decline.' });
+    try {
+      const result = await pool.query(`UPDATE ${editRequestTable}
+        SET status=$1, reviewed_by=$2, review_note=$3, reviewed_at=CURRENT_TIMESTAMP
+        WHERE id=$4 AND status='Pending' RETURNING *`,
+        [decision === 'approve' ? 'Approved' : 'Declined', adminId, String(req.body?.note || ''), req.params.id]);
+      if (!result.rows.length) return res.status(404).json({ error: 'Pending edit request not found.' });
+      return res.json({ message: 'Request ' + decision + 'd.', request: result.rows[0] });
+    } catch (error) {
+      console.error('Review Test Batch edit request error:', error);
+      return res.status(500).json({ error: 'Unable to review Test Batch edit request.' });
+    }
+  });
+
+  app.post('/test-batch/record-edit-requests/:id/apply', async (req, res) => {
+    const facultyId = String(req.body?.facultyId || '').trim().toUpperCase();
+    if (!/^IG\\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query(`SELECT * FROM ${editRequestTable}
+        WHERE id=$1 AND UPPER(TRIM(requested_by))=$2 AND status='Approved' FOR UPDATE`, [req.params.id, facultyId]);
+      if (!result.rows.length) { await client.query('ROLLBACK'); return res.status(403).json({ error: 'No approved edit request exists for this record.' }); }
+      const request = result.rows[0];
+      if (String(request.record_type) === 'marks') {
+        const value = String(req.body?.newValue ?? request.requested_value).trim().toUpperCase();
+        const test = await client.query('SELECT total_marks FROM public.tests WHERE UPPER(TRIM(test_code))=$1 LIMIT 1', [request.test_code]);
+        if (!test.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Test not found.' }); }
+        const total = Number(test.rows[0].total_marks);
+        const n = Number(value);
+        if (value !== 'A' && (!Number.isInteger(n) || n < 0 || n > total)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Marks must be from 0 to ' + total + ', or A for absent.' }); }
+        const updated = await client.query(`UPDATE public.marks SET marks_obtained=$1, comments=$2, updated_at=CURRENT_TIMESTAMP
+          WHERE UPPER(TRIM(roll_no))=$3 AND UPPER(TRIM(test_code))=$4
+            AND COALESCE(marks_obtained,'')=$5 RETURNING roll_no`,
+          [value, value === 'A' ? 'Absent' : null, request.roll_no, request.test_code, request.original_value]);
+        if (!updated.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Saved marks changed since the request. Refresh and request again.' }); }
+      } else {
+        const value = String(req.body?.newValue ?? request.requested_value).trim();
+        if (!['Present','Absent'].includes(value)) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Attendance must be Present or Absent.' }); }
+        const updated = await client.query(`UPDATE public.test_batch_subject_test_attendance SET status=$1, updated_by_name=$2, updated_at=CURRENT_TIMESTAMP
+          WHERE UPPER(TRIM(roll_no))=$3 AND attendance_date=$4::date
+            AND ($5='' OR UPPER(TRIM(test_code))=$5)
+            AND COALESCE(status,'')=$6 RETURNING roll_no`,
+          [value, facultyId, request.roll_no, request.attendance_date, String(request.test_code || '').toUpperCase(), request.original_value]);
+        if (!updated.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ error: 'Saved attendance changed since the request. Refresh and request again.' }); }
+      }
+      await client.query(`UPDATE ${editRequestTable} SET status='Applied', applied_at=CURRENT_TIMESTAMP WHERE id=$1`, [request.id]);
+      await client.query('COMMIT');
+      return res.json({ message: 'Approved edit applied successfully.' });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      console.error('Apply Test Batch edit request error:', error);
+      return res.status(500).json({ error: 'Unable to apply approved Test Batch edit.' });
+    } finally {
+      client.release();
+    }
+  });
 
   app.get('/test-batch/student-status', async (req, res) => {
     if (!await authorizeMarkEntry(req, res)) return;
