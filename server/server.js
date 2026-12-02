@@ -2247,9 +2247,9 @@ app.get('/tests', async (req, res) => {
     TRIM(class) AS class,
     TRIM(board) AS board,
     duration_minutes,
-    registration_end_date,
-    writing_allowed_till
-FROM tests
+    to_jsonb(t)->>'registration_end_date' AS registration_end_date,
+    to_jsonb(t)->>'writing_allowed_till' AS writing_allowed_till
+FROM tests t
 ORDER BY test_date DESC
 			`);
 
@@ -2279,9 +2279,9 @@ app.get('/posted-tests', async (req, res) => {
     TRIM(class) AS class,
     TRIM(board) AS board,
     duration_minutes,
-    registration_end_date,
-    writing_allowed_till
-FROM tests
+    to_jsonb(t)->>'registration_end_date' AS registration_end_date,
+    to_jsonb(t)->>'writing_allowed_till' AS writing_allowed_till
+FROM tests t
 ORDER BY test_date DESC
 			`);
 
