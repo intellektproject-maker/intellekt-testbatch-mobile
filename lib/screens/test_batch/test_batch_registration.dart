@@ -361,8 +361,8 @@ class _TestBatchRegistrationScreenState
     final bookedDates = rawBooked is List
         ? rawBooked.map((value) => value.toString().substring(0, 10)).toSet()
         : <String>{};
-
     String key(DateTime date) => DateFormat('yyyy-MM-dd').format(date);
+
     DateTime? firstAvailable;
     var candidate = firstDate;
     while (!candidate.isAfter(lastDate)) {
@@ -373,7 +373,7 @@ class _TestBatchRegistrationScreenState
       candidate = candidate.add(const Duration(days: 1));
     }
     if (firstAvailable == null) {
-      _showMessage('All dates in this test range are already booked by you.', isError: true);
+      _showMessage('You already have a test registered for every available date.', isError: true);
       return;
     }
 
@@ -388,22 +388,64 @@ class _TestBatchRegistrationScreenState
     if (picked == null) return;
 
     final selectedDate = DateTime(picked.year, picked.month, picked.day);
+    String slotStart;
+    String slotEnd;
+    String slotLabel;
+    if (selectedDate.weekday == DateTime.sunday) {
+      final chosenSlot = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) {
+          String selected = '07:00|10:00';
+          return StatefulBuilder(
+            builder: (context, setDialogState) => AlertDialog(
+              title: const Text('Choose Sunday test slot'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  RadioListTile<String>(
+                    value: '07:00|10:00',
+                    groupValue: selected,
+                    title: const Text('7:00 AM - 10:00 AM'),
+                    onChanged: (value) => setDialogState(() => selected = value!),
+                  ),
+                  RadioListTile<String>(
+                    value: '10:00|13:00',
+                    groupValue: selected,
+                    title: const Text('10:00 AM - 1:00 PM'),
+                    onChanged: (value) => setDialogState(() => selected = value!),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Cancel')),
+                FilledButton(onPressed: () => Navigator.pop(dialogContext, selected), child: const Text('Continue')),
+              ],
+            ),
+          );
+        },
+      );
+      if (chosenSlot == null) return;
+      final parts = chosenSlot.split('|');
+      slotStart = parts[0];
+      slotEnd = parts[1];
+      slotLabel = slotStart == '07:00' ? '7:00 AM - 10:00 AM' : '10:00 AM - 1:00 PM';
+    } else {
+      slotStart = '17:30';
+      slotEnd = '20:30';
+      slotLabel = '5:30 PM - 8:30 PM';
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm registration'),
         content: Text(
-          '${test['test_code']}\n$subject\n${DateFormat('EEEE, dd MMM yyyy').format(selectedDate)}',
+          '${test['test_code']}\\n$subject\\n'
+          '${DateFormat('EEEE, dd MMM yyyy').format(selectedDate)}\\n$slotLabel',
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Register'),
-          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Register')),
         ],
       ),
     );
@@ -417,13 +459,27 @@ class _TestBatchRegistrationScreenState
         rollNo: widget.rollNo,
         testCode: code,
         testDate: key(selectedDate),
+        slotStart: slotStart,
+        slotEnd: slotEnd,
       );
       if (!mounted) return;
       _showMessage('Test registration completed successfully.');
       await _loadTests();
     } catch (error) {
       if (!mounted) return;
-      _showMessage(error.toString().replaceFirst('Exception: ', ''), isError: true);
+      final message = error.toString().replaceFirst('Exception: ', '');
+      if (message.toLowerCase().contains('already registered for 2 maths tests')) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Weekly Maths limit reached'),
+            content: const Text('You can’t register because you have already registered 2 Maths tests this week.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('OK'))],
+          ),
+        );
+      } else {
+        _showMessage(message, isError: true);
+      }
     } finally {
       if (mounted) setState(() => _registeringCode = null);
     }
