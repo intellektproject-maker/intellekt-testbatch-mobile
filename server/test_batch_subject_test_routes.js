@@ -56,8 +56,15 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       roll_no VARCHAR(64) NOT NULL,
       test_code VARCHAR(64) NOT NULL REFERENCES ${TABLE}(test_code) ON DELETE CASCADE,
       test_date DATE NOT NULL,
+      slot_start TIME,
+      slot_end TIME,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
     )
+  `);
+  await pool.query(`
+    ALTER TABLE ${REG_TABLE}
+      ADD COLUMN IF NOT EXISTS slot_start TIME,
+      ADD COLUMN IF NOT EXISTS slot_end TIME
   `);
   await pool.query(`
     CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_subject_reg_student_test
@@ -260,40 +267,53 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     }
   });
 
-  // Student registration for a single subject test/date.
+  // Student registration: one test per calendar day, with fixed slots.
+  // Maths students may register for at most two Maths tests in a Monday-Sunday week.
   app.post('/test-batch/subject-tests/:testCode/register', async (req, res) => {
     const rollNo = String(req.body?.roll_no || '').trim().toUpperCase();
     const testCode = String(req.params.testCode || '').trim().toUpperCase();
     const testDate = String(req.body?.test_date || '').trim();
+    const slotStart = String(req.body?.slot_start || '').trim();
+    const slotEnd = String(req.body?.slot_end || '').trim();
 
-    if (!/^IA[0-9]{3,}$/.test(rollNo)) {
-      return res.status(400).json({ error: 'Invalid student roll number.' });
-    }
-    if (!testCode) {
-      return res.status(400).json({ error: 'Test code is required.' });
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate)) {
-      return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
-    }
+    if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number.' });
+    if (!testCode) return res.status(400).json({ error: 'Test code is required.' });
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(testDate)) return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
     const parsedDate = new Date(`${testDate}T00:00:00.000Z`);
     if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== testDate) {
       return res.status(400).json({ error: 'The selected test date is invalid.' });
     }
 
+    const day = parsedDate.getUTCDay(); // 0 Sunday; 1-6 Monday-Saturday
+    const validSlot = day === 0
+      ? ((slotStart === '07:00' && slotEnd === '10:00') || (slotStart === '10:00' && slotEnd === '13:00'))
+      : (slotStart === '17:30' && slotEnd === '20:30');
+    if (!validSlot) {
+      return res.status(400).json({
+        error: day === 0
+          ? 'Sunday slots are 7:00 AM-10:00 AM or 10:00 AM-1:00 PM.'
+          : 'Monday-Saturday test slot is 5:30 PM-8:30 PM.'
+      });
+    }
+
+    const client = await pool.connect();
     try {
-      const studentResult = await pool.query(
-        `SELECT roll_no, class, board
-         FROM public.students
-         WHERE UPPER(TRIM(roll_no)) = $1
-         LIMIT 1`,
-        [rollNo]
+      await client.query('BEGIN');
+      // Serialize a student's registrations to prevent two simultaneous requests
+      // from bypassing the one-per-day or weekly Maths limit.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [rollNo]);
+
+      const studentResult = await client.query(
+        `SELECT roll_no, class, board FROM public.students
+         WHERE UPPER(TRIM(roll_no)) = $1 LIMIT 1`, [rollNo]
       );
       if (!studentResult.rows.length) {
+        await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Student not found.' });
       }
       const student = studentResult.rows[0];
 
-      const testResult = await pool.query(
+      const testResult = await client.query(
         `SELECT t.test_code, t.class, t.board, t.subject_id,
                 TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
@@ -309,75 +329,82 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         [testCode, student.class, student.board]
       );
       if (!testResult.rows.length) {
+        await client.query('ROLLBACK');
         return res.status(404).json({ error: 'This test is not available for your class and board.' });
       }
       const test = testResult.rows[0];
       const subject = normalizeSubject(test.subject_name);
-
       if (subject === 'Mathematics') {
         const from = String(test.test_date_from || '').trim();
         const to = String(test.test_date_to || '').trim();
-        // Compare canonical YYYY-MM-DD values returned by PostgreSQL, not
-        // driver-dependent Date string representations.
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(from) ||
-            !/^\d{4}-\d{2}-\d{2}$/.test(to) ||
-            testDate < from || testDate > to) {
-          return res.status(400).json({
-            error: 'Choose a date within the Mathematics test date range.',
-            allowed_from: from || null,
-            allowed_to: to || null,
-            selected_date: testDate
-          });
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || testDate < from || testDate > to) {
+          await client.query('ROLLBACK');
+          return res.status(400).json({ error: 'Choose a date within the Mathematics test date range.' });
         }
       } else if (subject === 'Physics') {
-        const dateCheck = await pool.query(
-          `SELECT $1::date < CURRENT_DATE AS is_past`,
-          [testDate]
-        );
+        const dateCheck = await client.query('SELECT $1::date < CURRENT_DATE AS is_past', [testDate]);
         if (dateCheck.rows[0]?.is_past) {
+          await client.query('ROLLBACK');
           return res.status(400).json({ error: 'Physics test date cannot be in the past.' });
         }
       } else {
+        await client.query('ROLLBACK');
         return res.status(400).json({ error: 'Only Mathematics and Physics subject tests can be registered.' });
       }
 
-      const duplicateTest = await pool.query(
+      const duplicateTest = await client.query(
         `SELECT 1 FROM ${REG_TABLE}
-         WHERE UPPER(TRIM(roll_no)) = $1
-           AND UPPER(TRIM(test_code)) = $2
-         LIMIT 1`,
+         WHERE UPPER(TRIM(roll_no))=$1 AND UPPER(TRIM(test_code))=$2 LIMIT 1`,
         [rollNo, testCode]
       );
       if (duplicateTest.rows.length) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ error: 'You are already registered for this test.' });
       }
-
-      const duplicateDate = await pool.query(
+      const duplicateDate = await client.query(
         `SELECT 1 FROM ${REG_TABLE}
-         WHERE UPPER(TRIM(roll_no)) = $1 AND test_date = $2::date
-         LIMIT 1`,
+         WHERE UPPER(TRIM(roll_no))=$1 AND test_date=$2::date LIMIT 1`,
         [rollNo, testDate]
       );
       if (duplicateDate.rows.length) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ error: 'You already have another test registered on this date. Please choose another date.' });
       }
 
-      const registration = await pool.query(
-        `INSERT INTO ${REG_TABLE} (roll_no, test_code, test_date)
-         VALUES ($1, $2, $3::date)
-         RETURNING id, roll_no, test_code, TO_CHAR(test_date, 'YYYY-MM-DD') AS test_date, created_at`,
-        [rollNo, testCode, testDate]
-      );
-      return res.status(201).json({
-        message: 'Test registration completed successfully.',
-        registration: registration.rows[0]
-      });
-    } catch (error) {
-      if (error.code === '23505') {
-        return res.status(409).json({ error: 'You already have a registration for this test or date.' });
+      if (subject === 'Mathematics') {
+        const weekly = await client.query(
+          `SELECT COUNT(*)::INTEGER AS count
+           FROM ${REG_TABLE} r
+           JOIN ${TABLE} t ON UPPER(TRIM(t.test_code))=UPPER(TRIM(r.test_code))
+           WHERE UPPER(TRIM(r.roll_no))=$1
+             AND t.subject_based_flow=TRUE AND t.subject_id=1
+             AND r.test_date >= date_trunc('week', $2::date)::date
+             AND r.test_date < (date_trunc('week', $2::date)::date + INTERVAL '7 days')`,
+          [rollNo, testDate]
+        );
+        if (Number(weekly.rows[0]?.count || 0) >= 2) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: 'You can’t register because you have already registered 2 Maths tests this week.' });
+        }
       }
+
+      const registration = await client.query(
+        `INSERT INTO ${REG_TABLE} (roll_no, test_code, test_date, slot_start, slot_end)
+         VALUES ($1,$2,$3::date,$4::time,$5::time)
+         RETURNING id, roll_no, test_code, TO_CHAR(test_date,'YYYY-MM-DD') AS test_date,
+                   TO_CHAR(slot_start,'HH24:MI') AS slot_start,
+                   TO_CHAR(slot_end,'HH24:MI') AS slot_end, created_at`,
+        [rollNo, testCode, testDate, slotStart, slotEnd]
+      );
+      await client.query('COMMIT');
+      return res.status(201).json({ message: 'Test registration completed successfully.', registration: registration.rows[0] });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.code === '23505') return res.status(409).json({ error: 'You already have a registration for this test or date.' });
       console.error('POST /test-batch/subject-tests/:testCode/register error:', error);
       return res.status(500).json({ error: 'Unable to register for this test.' });
+    } finally {
+      client.release();
     }
   });
 
