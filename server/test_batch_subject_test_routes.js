@@ -100,7 +100,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
           DROP CONSTRAINT uq_test_batch_attendance_roll_date_test;
       END IF;
     END
-    $;
+    $$;
     DROP INDEX IF EXISTS public.uq_test_batch_attendance_roll_date_test
   `);
   // If earlier versions saved duplicate attendance rows, keep the most recently
