@@ -757,9 +757,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const unregistered = records.find(row => !registered.has(row.rollNo));
       if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
 
-      // Server-side attendance gate: marks are only accepted after attendance
-      // exists for this exact registered test/date and the student is Present.
-      // Admin must correct attendance first if a student was marked Absent.
+      // Server-side attendance gate: attendance must be saved for this exact
+      // test/date. Present students may receive numeric marks; Absent students
+      // may be recorded as A. Numeric marks require attendance corrected to Present.
       for (const row of records) {
         const attendanceCheck = await pool.query(
           `SELECT a.status, TO_CHAR(r.test_date, 'YYYY-MM-DD') AS test_date
@@ -775,10 +775,14 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
           [row.rollNo, testCode]
         );
         const attendanceStatus = String(attendanceCheck.rows[0]?.status || '').toLowerCase();
+        if (attendanceStatus === 'absent' && row.value === 'A') {
+          // Correctly allow absent students to be recorded as A in marks.
+          continue;
+        }
         if (attendanceStatus !== 'present') {
           const reason = attendanceStatus === 'absent'
-            ? 'is marked Absent. Admin must correct attendance to Present before entering marks.'
-            : 'has no saved attendance for this test. Save attendance as Present before entering marks.';
+            ? 'is marked Absent. Enter A for absent, or correct attendance to Present before entering numeric marks.'
+            : 'has no saved attendance for this test. Save attendance before entering marks.';
           return res.status(409).json({ error: row.rollNo + ' ' + reason });
         }
       }
