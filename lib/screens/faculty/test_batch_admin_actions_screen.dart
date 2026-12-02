@@ -546,7 +546,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   ).toList();
 
   Widget _markStudentCard(_TestBatchMarkStudent student) {
-    final readOnly = _hasExistingMarks && (!_isAdmin || !_editingExisting) && student.hasSavedMark;
+    final readOnly = !_isAdmin && _hasExistingMarks && student.hasSavedMark;
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
