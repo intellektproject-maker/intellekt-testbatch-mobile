@@ -118,10 +118,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
       const result = await pool.query(
         `SELECT t.test_code,
-                COALESCE(NULLIF(TRIM(s.subject_name), ''),
-                  CASE WHEN t.subject_id = 1 THEN 'Mathematics'
-                       WHEN t.subject_id = 2 THEN 'Physics'
-                       ELSE 'Subject ' || t.subject_id::TEXT END) AS subject_name,
+                CASE WHEN t.subject_id = 1 THEN 'Mathematics'
+                     WHEN t.subject_id = 2 THEN 'Physics'
+                     ELSE 'Subject ' || t.subject_id::TEXT END AS subject_name,
                 t.total_marks, t.class, t.board, t.portion, t.chapter,
                 t.duration_minutes,
                 COALESCE(t.duration_hours, t.duration_minutes / 60.0) AS duration_hours,
@@ -138,7 +137,6 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
                   WHERE UPPER(TRIM(booked.roll_no)) = $1
                 ), '[]'::json) AS booked_dates
          FROM ${TABLE} t
-         LEFT JOIN public.subjects s ON s.subject_id = t.subject_id
          LEFT JOIN ${REG_TABLE} r
            ON UPPER(TRIM(r.roll_no)) = $1
           AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
