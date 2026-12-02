@@ -89,7 +89,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
   // Repair a possibly stale index left by earlier attendance schema versions.
   // PostgreSQL ON CONFLICT needs a unique index on these exact columns.
   await pool.query(`
-    DO $
+    DO $$
     BEGIN
       IF EXISTS (
         SELECT 1 FROM pg_constraint
