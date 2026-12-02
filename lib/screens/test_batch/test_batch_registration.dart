@@ -440,8 +440,8 @@ class _TestBatchRegistrationScreenState
       builder: (dialogContext) => AlertDialog(
         title: const Text('Confirm registration'),
         content: Text(
-          '${test['test_code']}\\n$subject\\n'
-          '${DateFormat('EEEE, dd MMM yyyy').format(selectedDate)}\\n$slotLabel',
+          '${test['test_code']}\n$subject\n'
+          '${DateFormat('EEEE, dd MMM yyyy').format(selectedDate)}\n$slotLabel',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
