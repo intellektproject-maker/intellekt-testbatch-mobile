@@ -35,6 +35,7 @@ async function ensureTestBatchSubjectTestsTable(pool) {
   `);
   await pool.query(`
     ALTER TABLE ${TABLE}
+      ADD COLUMN IF NOT EXISTS chapter TEXT NOT NULL DEFAULT '',
       ADD COLUMN IF NOT EXISTS test_date_from DATE,
       ADD COLUMN IF NOT EXISTS test_date_to DATE,
       ADD COLUMN IF NOT EXISTS duration_hours NUMERIC(5,2),
