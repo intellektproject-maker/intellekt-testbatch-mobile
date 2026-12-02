@@ -234,7 +234,8 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString()) ?? 100000;
     final number = int.tryParse(requested);
     if (requested != 'A' && (number == null || number < 0 || number > maxMarks)) {
-      if (mounted) setState(() => _error = 'Enter marks from 0 to $maxMarks, or A for absent.');
+      final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
+      if (mounted) setState(() => _error = 'Enter marks from 0 to $maxLabel, or A for absent.');
       return;
     }
     try {
@@ -478,14 +479,15 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       return;
     }
 
-    final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString());
+    final maxMarks = double.tryParse((_test?['total_marks'] ?? '').toString());
     if (maxMarks != null) {
       final overMax = entered.where((s) {
         final value = s.marks.text.trim().toUpperCase();
         return value != 'A' && (int.tryParse(value) ?? 0) > maxMarks;
       }).toList();
       if (overMax.isNotEmpty) {
-        setState(() => _error = 'Marks cannot exceed the maximum of $maxMarks for this test.');
+        final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
+        setState(() => _error = 'Marks cannot exceed the maximum of $maxLabel for this test.');
         return;
       }
     }
@@ -564,7 +566,8 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
                 final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString());
                 final number = int.tryParse(value);
                 if (maxMarks != null && number != null && number > maxMarks) {
-                  setState(() => _error = 'Warning: $number exceeds the maximum marks ($maxMarks). Enter a value from 0 to $maxMarks.');
+                  final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
+                  setState(() => _error = 'Warning: $number exceeds the maximum marks ($maxLabel). Enter a value from 0 to $maxLabel.');
                 } else if (_error?.contains('exceeds the maximum marks') == true) {
                   setState(() => _error = null);
                 } else {
