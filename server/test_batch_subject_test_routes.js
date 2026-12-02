@@ -280,7 +280,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
     if (!/^IA[0-9]{3,}$/.test(rollNo)) return res.status(400).json({ error: 'Invalid student roll number.' });
     if (!testCode) return res.status(400).json({ error: 'Test code is required.' });
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(testDate)) return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(testDate)) return res.status(400).json({ error: 'A valid test date is required (YYYY-MM-DD).' });
     const parsedDate = new Date(`${testDate}T00:00:00.000Z`);
     if (Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== testDate) {
       return res.status(400).json({ error: 'The selected test date is invalid.' });
@@ -339,7 +339,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       if (subject === 'Mathematics') {
         const from = String(test.test_date_from || '').trim();
         const to = String(test.test_date_to || '').trim();
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) || testDate < from || testDate > to) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || testDate < from || testDate > to) {
           await client.query('ROLLBACK');
           return res.status(400).json({ error: 'Choose a date within the Mathematics test date range.' });
         }
