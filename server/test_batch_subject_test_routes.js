@@ -1009,18 +1009,12 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const unregistered = records.find(row => !registered.has(row.rollNo));
       if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
 
-      // Faculty must follow the saved attendance. Admins may directly correct
-      // an already-saved mark even if the attendance record is currently Absent;
-      // first-time numeric marks still require attendance to be Present.
+      // Faculty must follow saved attendance. Admins have direct override
+      // authority for marks entry and correction, including when attendance
+      // needs to be corrected separately.
       const isAdmin = ['IG001', 'IG002'].includes(facultyId);
       for (const row of records) {
-        if (isAdmin) {
-          const existingMark = await pool.query(
-            "SELECT 1 FROM public.marks WHERE UPPER(TRIM(roll_no))=$1 AND UPPER(TRIM(test_code))=$2 LIMIT 1",
-            [row.rollNo, testCode]
-          );
-          if (existingMark.rows.length) continue;
-        }
+        if (isAdmin) continue;
         const attendanceCheck = await pool.query(
           `SELECT a.status, TO_CHAR(r.test_date, 'YYYY-MM-DD') AS test_date
            FROM public.test_batch_subject_test_registrations r
