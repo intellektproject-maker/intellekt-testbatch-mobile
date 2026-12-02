@@ -231,7 +231,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       ),
     );
     if (requested == null || requested.isEmpty || _testCode == null) return;
-    final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString()) ?? 100000;
+    final maxMarks = double.tryParse((_test?['total_marks'] ?? '').toString()) ?? 100000.0;
     final number = int.tryParse(requested);
     if (requested != 'A' && (number == null || number < 0 || number > maxMarks)) {
       final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
@@ -563,7 +563,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
               inputFormatters: [MarksEntryInputFormatter()],
               onChanged: (raw) {
                 final value = raw.trim().toUpperCase();
-                final maxMarks = int.tryParse((_test?['total_marks'] ?? '').toString());
+                final maxMarks = double.tryParse((_test?['total_marks'] ?? '').toString());
                 final number = int.tryParse(value);
                 if (maxMarks != null && number != null && number > maxMarks) {
                   final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
