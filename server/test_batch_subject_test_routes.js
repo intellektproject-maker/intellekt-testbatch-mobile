@@ -67,6 +67,26 @@ async function ensureTestBatchSubjectTestsTable(pool) {
     CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_subject_reg_student_date
       ON ${REG_TABLE} (UPPER(TRIM(roll_no)), test_date)
   `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS public.test_batch_attendance (
+      id BIGSERIAL PRIMARY KEY, roll_no VARCHAR(64) NOT NULL,
+      attendance_date DATE NOT NULL, test_code VARCHAR(64) NOT NULL,
+      status VARCHAR(10) NOT NULL CHECK (status IN ('Present', 'Absent')),
+      marked_by_name VARCHAR(128), updated_by_name VARCHAR(128),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await pool.query(`
+    ALTER TABLE public.test_batch_attendance
+      ADD COLUMN IF NOT EXISTS test_code VARCHAR(64),
+      ADD COLUMN IF NOT EXISTS marked_by_name VARCHAR(128),
+      ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(128),
+      ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  `);
+  await pool.query(`
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_test_batch_attendance_roll_date_test
+      ON public.test_batch_attendance (roll_no, attendance_date, test_code)
+  `);
 }
 
 function registerTestBatchSubjectTestRoutes(app, pool) {
@@ -446,6 +466,320 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       return null;
     }
   }
+
+  app.get('/test-batch/student-status', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    try {
+      const tests = await pool.query(`
+        SELECT t.test_code, t.subject_id,
+          CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name,
+          t.total_marks, t.class, t.board,
+          TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date,
+          TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
+          TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, t.created_at
+        FROM public.tests t
+        WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
+        ORDER BY t.created_at DESC, t.test_code
+      `);
+      const students = await pool.query(`
+        SELECT DISTINCT s.roll_no, s.name, s.class, s.board, ''::TEXT AS subjects
+        FROM public.students s
+        JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(s.roll_no))
+        JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+        WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
+          AND UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+
+    if (!await authorizeMarkEntry(req, res)) return;
+    try {
+      const result = await pool.query("SELECT DISTINCT CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2) ORDER BY subject_name");
+      return res.json({ subjects: result.rows.filter(row => row.subject_name) });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry subjects error:', error);
+      return res.status(500).json({ error: 'Unable to load registered test subjects.' });
+    }
+  });
+
+  app.get('/test-batch/mark-entry/tests', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const subject = String(req.query.subject || '').trim().toLowerCase();
+    const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
+    if (!subjectId) return res.status(400).json({ error: 'Choose Mathematics or Physics.' });
+    try {
+      const result = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER AS registration_count FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id = $1 GROUP BY t.test_code, t.subject_id, t.total_marks, t.class, t.board, t.test_date, t.test_date_from, t.test_date_to, t.created_at HAVING COUNT(DISTINCT UPPER(TRIM(r.roll_no))) > 0 ORDER BY t.created_at DESC, t.test_code", [subjectId]);
+      return res.json({ tests: result.rows });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry tests error:', error);
+      return res.status(500).json({ error: 'Unable to load tests with student registrations.' });
+    }
+  });
+
+  app.get('/test-batch/tests/:testCode/mark-entry', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    try {
+      const testResult = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to FROM public.tests t WHERE UPPER(TRIM(t.test_code)) = $1 AND t.subject_based_flow = TRUE AND t.subject_id IN (1,2) LIMIT 1", [testCode]);
+      if (!testResult.rows.length) return res.status(404).json({ error: 'Posted subject test not found.' });
+      const studentsResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1 ORDER BY UPPER(TRIM(r.roll_no))", [testCode]);
+      if (!studentsResult.rows.length) return res.status(404).json({ error: 'No registered students for this test.' });
+      const marksResult = await pool.query("SELECT UPPER(TRIM(roll_no)) AS roll_no, marks_obtained, total_marks FROM public.marks WHERE UPPER(TRIM(test_code)) = $1", [testCode]);
+      return res.json({ test: testResult.rows[0], students: studentsResult.rows, marks: marksResult.rows });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry students error:', error);
+      return res.status(500).json({ error: 'Unable to load registered students for marks entry.' });
+    }
+  });
+
+  app.post('/test-batch/tests/:testCode/marks/submit', async (req, res) => {
+    const facultyId = await authorizeMarkEntry(req, res);
+    if (!facultyId) return;
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    const raw = Array.isArray(req.body?.records) ? req.body.records : [];
+    const records = raw.map(row => ({ rollNo: String(row?.roll_no || '').trim().toUpperCase(), value: String(row?.marks ?? '').trim().toUpperCase() }));
+    if (!records.length || records.some(row => !row.rollNo || !row.value) || new Set(records.map(row => row.rollNo)).size !== records.length) {
+      return res.status(400).json({ error: 'Enter one valid marks value for each selected registered student.' });
+    }
+    try {
+      const testResult = await pool.query("SELECT total_marks FROM public.tests WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE LIMIT 1", [testCode]);
+      if (!testResult.rows.length) return res.status(404).json({ error: 'Subject-based test not found.' });
+      const maxMarks = Number(testResult.rows[0].total_marks);
+      for (const row of records) {
+        if (row.value !== 'A') {
+          const mark = Number(row.value);
+          if (!Number.isInteger(mark) || mark < 0 || mark > maxMarks) return res.status(400).json({ error: 'Marks for ' + row.rollNo + ' must be a whole number from 0 to ' + maxMarks + ', or A.' });
+        }
+      }
+      const registeredResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1", [testCode]);
+      const registered = new Map(registeredResult.rows.map(row => [String(row.roll_no).toUpperCase(), String(row.name || '')]));
+      const unregistered = records.find(row => !registered.has(row.rollNo));
+      if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        let savedCount = 0;
+        for (const row of records) {
+          const existing = await client.query("SELECT roll_no FROM public.marks WHERE UPPER(TRIM(roll_no)) = $1 AND UPPER(TRIM(test_code)) = $2 LIMIT 1 FOR UPDATE", [row.rollNo, testCode]);
+          if (existing.rows.length) {
+            if (!['IG001', 'IG002'].includes(facultyId)) throw Object.assign(new Error('Marks already saved for ' + row.rollNo + '; admin approval is required to edit.'), { statusCode: 409 });
+            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2, comments = $3 WHERE UPPER(TRIM(roll_no)) = $4 AND UPPER(TRIM(test_code)) = $5", [row.value, maxMarks, row.value === 'A' ? 'Absent' : null, row.rollNo, testCode]);
+          } else {
+            await client.query("INSERT INTO public.marks (roll_no, test_code, marks_obtained, comments, total_marks) VALUES ($1, $2, $3, $4, $5)", [row.rollNo, testCode, row.value, row.value === 'A' ? 'Absent' : null, maxMarks]);
+          }
+          savedCount++;
+        }
+        await client.query('COMMIT');
+        return res.json({ message: 'Marks saved for registered students.', saved_count: savedCount });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (error.statusCode === 409) return res.status(409).json({ error: error.message });
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      console.error('POST Test Batch marks submit error:', error);
+      return res.status(500).json({ error: 'Unable to save marks for registered students.' });
+    }
+  });
+
+}
+
+module.exports = { ensureTestBatchSubjectTestsTable, registerTestBatchSubjectTestRoutes };
+
+        ORDER BY s.roll_no
+      `);
+      const registrations = await pool.query(`
+        SELECT UPPER(TRIM(r.roll_no)) AS roll_no, UPPER(TRIM(r.test_code)) AS test_code,
+          TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_writing_date,
+          TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
+          a.status AS attendance_status,
+          NULL::TEXT AS registered_slot_start, NULL::TEXT AS registered_slot_end
+        FROM public.test_batch_subject_test_registrations r
+        JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+        LEFT JOIN public.test_batch_attendance a
+          ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
+          AND a.attendance_date = r.test_date
+          AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
+        WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
+      `);
+      return res.json({ tests: tests.rows, series: [], students: students.rows, registrations: registrations.rows });
+    } catch (error) {
+      console.error('GET /test-batch/student-status error:', error);
+      return res.status(500).json({ error: 'Unable to load subject-test student status.' });
+    }
+  });
+
+  app.get('/test-batch/attendance', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const date = String(req.query.date || '').trim();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)) return res.status(400).json({ error: 'A valid writing date is required.' });
+    try {
+      const result = await pool.query(`
+        SELECT UPPER(TRIM(r.roll_no)) AS roll_no, s.name, s.class, s.board,
+          UPPER(TRIM(r.test_code)) AS test_code,
+          CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name,
+          TO_CHAR(r.test_date, 'YYYY-MM-DD') AS attendance_date,
+          a.status, a.marked_by_name, a.updated_by_name
+        FROM public.test_batch_subject_test_registrations r
+        JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no))
+        JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+        LEFT JOIN public.test_batch_attendance a
+          ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
+          AND a.attendance_date = r.test_date
+          AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
+        WHERE r.test_date = $1::date AND t.subject_based_flow = TRUE
+          AND t.subject_id IN (1,2) AND UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+
+    if (!await authorizeMarkEntry(req, res)) return;
+    try {
+      const result = await pool.query("SELECT DISTINCT CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2) ORDER BY subject_name");
+      return res.json({ subjects: result.rows.filter(row => row.subject_name) });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry subjects error:', error);
+      return res.status(500).json({ error: 'Unable to load registered test subjects.' });
+    }
+  });
+
+  app.get('/test-batch/mark-entry/tests', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const subject = String(req.query.subject || '').trim().toLowerCase();
+    const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
+    if (!subjectId) return res.status(400).json({ error: 'Choose Mathematics or Physics.' });
+    try {
+      const result = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER AS registration_count FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id = $1 GROUP BY t.test_code, t.subject_id, t.total_marks, t.class, t.board, t.test_date, t.test_date_from, t.test_date_to, t.created_at HAVING COUNT(DISTINCT UPPER(TRIM(r.roll_no))) > 0 ORDER BY t.created_at DESC, t.test_code", [subjectId]);
+      return res.json({ tests: result.rows });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry tests error:', error);
+      return res.status(500).json({ error: 'Unable to load tests with student registrations.' });
+    }
+  });
+
+  app.get('/test-batch/tests/:testCode/mark-entry', async (req, res) => {
+    if (!await authorizeMarkEntry(req, res)) return;
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    try {
+      const testResult = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to FROM public.tests t WHERE UPPER(TRIM(t.test_code)) = $1 AND t.subject_based_flow = TRUE AND t.subject_id IN (1,2) LIMIT 1", [testCode]);
+      if (!testResult.rows.length) return res.status(404).json({ error: 'Posted subject test not found.' });
+      const studentsResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1 ORDER BY UPPER(TRIM(r.roll_no))", [testCode]);
+      if (!studentsResult.rows.length) return res.status(404).json({ error: 'No registered students for this test.' });
+      const marksResult = await pool.query("SELECT UPPER(TRIM(roll_no)) AS roll_no, marks_obtained, total_marks FROM public.marks WHERE UPPER(TRIM(test_code)) = $1", [testCode]);
+      return res.json({ test: testResult.rows[0], students: studentsResult.rows, marks: marksResult.rows });
+    } catch (error) {
+      console.error('GET Test Batch mark-entry students error:', error);
+      return res.status(500).json({ error: 'Unable to load registered students for marks entry.' });
+    }
+  });
+
+  app.post('/test-batch/tests/:testCode/marks/submit', async (req, res) => {
+    const facultyId = await authorizeMarkEntry(req, res);
+    if (!facultyId) return;
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    const raw = Array.isArray(req.body?.records) ? req.body.records : [];
+    const records = raw.map(row => ({ rollNo: String(row?.roll_no || '').trim().toUpperCase(), value: String(row?.marks ?? '').trim().toUpperCase() }));
+    if (!records.length || records.some(row => !row.rollNo || !row.value) || new Set(records.map(row => row.rollNo)).size !== records.length) {
+      return res.status(400).json({ error: 'Enter one valid marks value for each selected registered student.' });
+    }
+    try {
+      const testResult = await pool.query("SELECT total_marks FROM public.tests WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE LIMIT 1", [testCode]);
+      if (!testResult.rows.length) return res.status(404).json({ error: 'Subject-based test not found.' });
+      const maxMarks = Number(testResult.rows[0].total_marks);
+      for (const row of records) {
+        if (row.value !== 'A') {
+          const mark = Number(row.value);
+          if (!Number.isInteger(mark) || mark < 0 || mark > maxMarks) return res.status(400).json({ error: 'Marks for ' + row.rollNo + ' must be a whole number from 0 to ' + maxMarks + ', or A.' });
+        }
+      }
+      const registeredResult = await pool.query("SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no, s.name FROM public.test_batch_subject_test_registrations r JOIN public.students s ON UPPER(TRIM(s.roll_no)) = UPPER(TRIM(r.roll_no)) WHERE UPPER(TRIM(r.test_code)) = $1", [testCode]);
+      const registered = new Map(registeredResult.rows.map(row => [String(row.roll_no).toUpperCase(), String(row.name || '')]));
+      const unregistered = records.find(row => !registered.has(row.rollNo));
+      if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        let savedCount = 0;
+        for (const row of records) {
+          const existing = await client.query("SELECT roll_no FROM public.marks WHERE UPPER(TRIM(roll_no)) = $1 AND UPPER(TRIM(test_code)) = $2 LIMIT 1 FOR UPDATE", [row.rollNo, testCode]);
+          if (existing.rows.length) {
+            if (!['IG001', 'IG002'].includes(facultyId)) throw Object.assign(new Error('Marks already saved for ' + row.rollNo + '; admin approval is required to edit.'), { statusCode: 409 });
+            await client.query("UPDATE public.marks SET marks_obtained = $1, total_marks = $2, comments = $3 WHERE UPPER(TRIM(roll_no)) = $4 AND UPPER(TRIM(test_code)) = $5", [row.value, maxMarks, row.value === 'A' ? 'Absent' : null, row.rollNo, testCode]);
+          } else {
+            await client.query("INSERT INTO public.marks (roll_no, student_name, test_code, marks_obtained, comments, total_marks) VALUES ($1, $2, $3, $4, $5, $6)", [row.rollNo, registered.get(row.rollNo), testCode, row.value, row.value === 'A' ? 'Absent' : null, maxMarks]);
+          }
+          savedCount++;
+        }
+        await client.query('COMMIT');
+        return res.json({ message: 'Marks saved for registered students.', saved_count: savedCount });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        if (error.statusCode === 409) return res.status(409).json({ error: error.message });
+        throw error;
+      } finally {
+        client.release();
+      }
+    } catch (error) {
+      console.error('POST Test Batch marks submit error:', error);
+      return res.status(500).json({ error: 'Unable to save marks for registered students.' });
+    }
+  });
+
+}
+
+module.exports = { ensureTestBatchSubjectTestsTable, registerTestBatchSubjectTestRoutes };
+
+        ORDER BY s.roll_no, r.test_code
+      `, [date]);
+      return res.json({ attendance: result.rows });
+    } catch (error) {
+      console.error('GET /test-batch/attendance error:', error);
+      return res.status(500).json({ error: 'Unable to load registered students for attendance.' });
+    }
+  });
+
+  app.post('/test-batch/attendance', async (req, res) => {
+    const facultyId = await authorizeMarkEntry(req, res);
+    if (!facultyId) return;
+    const date = String(req.body?.attendanceDate || '').trim();
+    const raw = Array.isArray(req.body?.records) ? req.body.records : [];
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(date) || !raw.length) {
+      return res.status(400).json({ error: 'Writing date and attendance records are required.' });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      let saved = 0;
+      for (const item of raw) {
+        const roll = String(item?.roll_no || '').trim().toUpperCase();
+        const testCode = String(item?.test_code || '').trim().toUpperCase();
+        const status = String(item?.status || '').trim();
+        if (!roll || !testCode || !['Present', 'Absent'].includes(status)) {
+          throw Object.assign(new Error('Each attendance record needs a student, test code, and Present/Absent status.'), { statusCode: 400 });
+        }
+        const registered = await client.query(
+          `SELECT 1 FROM public.test_batch_subject_test_registrations r JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+           WHERE UPPER(TRIM(r.roll_no)) = $1 AND UPPER(TRIM(r.test_code)) = $2
+             AND r.test_date = $3::date AND t.subject_based_flow = TRUE LIMIT 1`,
+          [roll, testCode, date]
+        );
+        if (!registered.rows.length) throw Object.assign(new Error(roll + ' is not registered for ' + testCode + ' on ' + date + '.'), { statusCode: 403 });
+        await client.query(
+          `INSERT INTO public.test_batch_attendance (roll_no, attendance_date, test_code, status, marked_by_name, updated_by_name, updated_at)
+           VALUES ($1, $2::date, $3, $4, $5, $5, CURRENT_TIMESTAMP)
+           ON CONFLICT (roll_no, attendance_date, test_code)
+           DO UPDATE SET status = EXCLUDED.status, updated_by_name = EXCLUDED.updated_by_name, updated_at = CURRENT_TIMESTAMP`,
+          [roll, date, testCode, status, facultyId]
+        );
+        saved++;
+      }
+      await client.query('COMMIT');
+      return res.json({ message: 'Attendance saved for registered students.', saved_count: saved });
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (error.statusCode) return res.status(error.statusCode).json({ error: error.message });
+      console.error('POST /test-batch/attendance error:', error);
+      return res.status(500).json({ error: 'Unable to save attendance.' });
+    } finally {
+      client.release();
+    }
+  });
 
   app.get('/test-batch/mark-entry/subjects', async (req, res) => {
     if (!await authorizeMarkEntry(req, res)) return;
