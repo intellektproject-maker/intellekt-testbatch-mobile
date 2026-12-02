@@ -180,6 +180,15 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       if (detail.contains('already submitted') || detail.contains('finalized')) {
         return 'Marks have already been submitted for this test.';
       }
+      if (detail.contains('marked absent')) {
+        return 'This student is marked Absent. Enter A for absent, or correct attendance to Present before entering numeric marks.';
+      }
+      if (detail.contains('no saved attendance')) {
+        return 'Attendance has not been saved for this test. Save attendance before entering marks.';
+      }
+      if (status == 409 && detail.isNotEmpty) {
+        return detail[0].toUpperCase() + detail.substring(1);
+      }
       if (status == 409) return 'This record cannot be changed right now. Refresh and try again.';
       if (detail.contains('no registered students') || status == 404) {
         return 'No registered students were found for this test.';
