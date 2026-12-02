@@ -173,7 +173,8 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     if (error is DioException) {
       final status = error.response?.statusCode;
       final data = error.response?.data;
-      final detail = data is Map ? (data['error'] ?? data['message'])?.toString().toLowerCase() ?? '' : '';
+      final rawDetail = data is Map ? (data['error'] ?? data['message'])?.toString() ?? '' : data is String ? data : '';
+      final detail = rawDetail.trim().toLowerCase();
       if (detail.contains('pending') || detail.contains('approved') || detail.contains('edit request')) {
         return 'An edit request for this student is already pending or approved.';
       }
@@ -189,7 +190,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       if (status == 409 && detail.isNotEmpty) {
         return detail[0].toUpperCase() + detail.substring(1);
       }
-      if (status == 409) return 'This record cannot be changed right now. Refresh and try again.';
+      if (status == 409) return 'The server blocked this change. Check the student’s attendance for this test (Absent students need A, or attendance must be corrected to Present), then refresh.';
       if (detail.contains('no registered students') || status == 404) {
         return 'No registered students were found for this test.';
       }
