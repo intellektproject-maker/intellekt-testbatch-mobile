@@ -188,7 +188,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
 
       const testResult = await pool.query(
         `SELECT t.test_code, t.class, t.board, t.subject_id,
-                t.test_date_from, t.test_date_to,
+                TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
+                TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
                 CASE WHEN t.subject_id = 1 THEN 'Mathematics'
                      WHEN t.subject_id = 2 THEN 'Physics'
                      ELSE 'Subject ' || t.subject_id::TEXT END AS subject_name
@@ -207,10 +208,19 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const subject = normalizeSubject(test.subject_name);
 
       if (subject === 'Mathematics') {
-        const from = test.test_date_from ? String(test.test_date_from).slice(0, 10) : '';
-        const to = test.test_date_to ? String(test.test_date_to).slice(0, 10) : '';
-        if (!from || !to || testDate < from || testDate > to) {
-          return res.status(400).json({ error: 'Choose a date within the Mathematics test date range.' });
+        const from = String(test.test_date_from || '').trim();
+        const to = String(test.test_date_to || '').trim();
+        // Compare canonical YYYY-MM-DD values returned by PostgreSQL, not
+        // driver-dependent Date string representations.
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(from) ||
+            !/^\\d{4}-\\d{2}-\\d{2}$/.test(to) ||
+            testDate < from || testDate > to) {
+          return res.status(400).json({
+            error: 'Choose a date within the Mathematics test date range.',
+            allowed_from: from || null,
+            allowed_to: to || null,
+            selected_date: testDate
+          });
         }
       } else if (subject === 'Physics') {
         const dateCheck = await pool.query(
