@@ -244,6 +244,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
                 (r.id IS NOT NULL) AS is_registered,
                 TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_test_date,
                 TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
+                TO_CHAR(r.slot_start, 'HH24:MI') AS registered_slot_start,
+                TO_CHAR(r.slot_end, 'HH24:MI') AS registered_slot_end,
                 COALESCE((
                   SELECT JSON_AGG(TO_CHAR(booked.test_date, 'YYYY-MM-DD')
                                  ORDER BY booked.test_date)
