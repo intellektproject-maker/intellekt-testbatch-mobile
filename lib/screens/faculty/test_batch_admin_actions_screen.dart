@@ -791,7 +791,11 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     if (!_isFaculty || request == null || request['status'] != 'Approved' || _saving) return;
     final records = _students.where((s) => _savedAttendanceStatus(s) != null).map((s) {
       final roll = (s['roll_no'] ?? '').toString();
-      return {'roll_no': roll, 'status': _status[roll]};
+      return {
+        'roll_no': roll,
+        'test_code': s['test_code'] ?? ((s['test_codes'] ?? '').toString().split(',').first.trim()),
+        'status': _status[roll],
+      };
     }).toList();
     if (records.isEmpty || records.any((row) => !const {'Present', 'Absent'}.contains(row['status']))) {
       setState(() => _error = 'Please select Present or Absent for every saved student before saving overall attendance.');
@@ -868,6 +872,7 @@ class _AttendanceTabState extends State<_AttendanceTab> {
         return !_isFaculty || _savedAttendanceStatus(s) == null || _status[roll] == _savedAttendanceStatus(s);
       }).map((s) => {
         'roll_no': s['roll_no'],
+        'test_code': s['test_code'] ?? ((s['test_codes'] ?? '').toString().split(',').first.trim()),
         'status': _status[(s['roll_no'] ?? '').toString()],
       }).toList();
       if (records.isEmpty) { setState(() => _message = 'No new attendance entries to save. Use Request Edit for saved records.'); return; }
