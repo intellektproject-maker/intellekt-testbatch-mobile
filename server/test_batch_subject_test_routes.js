@@ -541,6 +541,9 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const date = String(req.query.date || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'A valid writing date is required.' });
     try {
+      // Ensure the isolated Test Batch schema is ready before attendance
+      // reads, including when a fresh Railway database is used.
+      await ensureTestBatchSubjectTestsTable(pool);
       const result = await pool.query(`
         SELECT UPPER(TRIM(r.roll_no)) AS roll_no, s.name, s.class, s.board,
           UPPER(TRIM(r.test_code)) AS test_code, UPPER(TRIM(r.test_code)) AS test_codes,
@@ -575,6 +578,8 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     }
     const client = await pool.connect();
     try {
+      // Make sure attendance table/indexes exist before starting the save.
+      await ensureTestBatchSubjectTestsTable(pool);
       await client.query('BEGIN');
       let saved = 0;
       for (const item of records) {
