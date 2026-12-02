@@ -538,26 +538,22 @@ class _TestBatchStudentStatusScreenState extends State<TestBatchStudentStatusScr
                     style: const TextStyle(fontSize: 13)),
                 Text('Board: ' + _value(student, 'board'),
                     style: const TextStyle(fontSize: 13)),
-                Text('Test Series: ' + _value(student, 'test_series_name'),
-                    style: const TextStyle(fontSize: 13)),
                 Text('Test Code: ' + _value(student, 'test_code'),
                     style: const TextStyle(fontSize: 13)),
                 Text('Subject: ' + _value(student, 'subject_name'),
                     style: const TextStyle(fontSize: 13)),
-                if (_category == 'Registered') ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    'Writing Date: ' + _value(student, 'registered_writing_date'),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  Text(
-                    'Slot: ' +
-                        _value(student, 'slot_start') +
-                        ' - ' +
-                        _value(student, 'slot_end'),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ],
+                const SizedBox(height: 2),
+                Text(
+                  'Registered Writing Date: ' + _value(student, 'registered_writing_date'),
+                  style: const TextStyle(fontSize: 13),
+                ),
+                Text(
+                  'Attendance: ' +
+                      ((student['attendance_status']?.toString().trim().isNotEmpty ?? false)
+                          ? student['attendance_status'].toString()
+                          : 'Not recorded'),
+                  style: const TextStyle(fontSize: 13),
+                ),
               ],
             ),
           ),
