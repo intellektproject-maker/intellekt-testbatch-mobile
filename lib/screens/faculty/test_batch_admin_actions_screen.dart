@@ -471,7 +471,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     // Submit only marks entered in this save. Previously saved marks for faculty
     // stay read-only; blank students can be completed and submitted later.
     final entered = _students.where((s) => s.marks.text.trim().isNotEmpty &&
-        (_isAdmin && _editingExisting || !s.hasSavedMark)).toList();
+        (_isAdmin || !s.hasSavedMark)).toList();
     if (entered.isEmpty) {
       setState(() => _error = 'Enter marks for at least one student before saving.');
       return;
