@@ -3678,6 +3678,9 @@ app.get('/faculty-tasks/:facultyId', async (req, res) => {
 
 		res.json(result.rows);
 	} catch (err) {
+		// This isolated Test Batch database intentionally omits the legacy
+		// faculty_tasks table. Treat the optional faculty task panel as empty.
+		if (err.code === '42P01') return res.json([]);
 		console.error('GET /faculty-tasks/:facultyId error:', err);
 		res.status(500).json({
 			error: 'Failed to fetch faculty tasks',
