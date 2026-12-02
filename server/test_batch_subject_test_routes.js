@@ -78,7 +78,10 @@ async function ensureTestBatchSubjectTestsTable(pool) {
   `);
   await pool.query(`
     ALTER TABLE public.test_batch_attendance
+      ADD COLUMN IF NOT EXISTS roll_no VARCHAR(64),
+      ADD COLUMN IF NOT EXISTS attendance_date DATE,
       ADD COLUMN IF NOT EXISTS test_code VARCHAR(64),
+      ADD COLUMN IF NOT EXISTS status VARCHAR(10),
       ADD COLUMN IF NOT EXISTS marked_by_name VARCHAR(128),
       ADD COLUMN IF NOT EXISTS updated_by_name VARCHAR(128),
       ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
