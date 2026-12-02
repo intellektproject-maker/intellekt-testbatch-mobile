@@ -42,7 +42,7 @@ class ApiClient {
 
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://test-api-not-configured.invalid',
+    defaultValue: 'https://intellekt-testbatch-mobile-production.up.railway.app',
   );
 
   // ==========================================================
