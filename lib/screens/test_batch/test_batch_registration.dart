@@ -468,7 +468,7 @@ class _TestBatchRegistrationScreenState
     } catch (error) {
       if (!mounted) return;
       final message = error.toString().replaceFirst('Exception: ', '');
-      if (message.toLowerCase().contains('already registered for 2 maths tests')) {
+      if (message.toLowerCase().contains('registered 2 maths tests this week')) {
         await showDialog<void>(
           context: context,
           builder: (dialogContext) => AlertDialog(
