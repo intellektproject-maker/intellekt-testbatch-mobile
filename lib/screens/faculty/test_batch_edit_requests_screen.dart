@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/constants/colors.dart';
@@ -48,8 +49,20 @@ class _TestBatchEditRequestsScreenState
     super.dispose();
   }
 
-  String _errorText(Object error) =>
-      error.toString().replaceFirst('Exception: ', '').trim();
+  String _errorText(Object error) {
+    if (error is DioException) {
+      final data = error.response?.data;
+      if (data is Map) {
+        final message = (data['error'] ?? data['message'])?.toString().trim();
+        if (message != null && message.isNotEmpty) return message;
+      }
+      if (data is String && data.trim().isNotEmpty) return data.trim();
+      final status = error.response?.statusCode;
+      if (status != null) return 'Request failed (HTTP $status). Please refresh and try again.';
+      return 'Could not connect to the server. Check your connection and try again.';
+    }
+    return error.toString().replaceFirst('Exception: ', '').trim();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
