@@ -558,6 +558,58 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
   const editRequestTable = 'public.test_batch_record_edit_requests';
   const isTestBatchAdmin = id => ['IG001', 'IG002'].includes(String(id || '').trim().toUpperCase());
 
+  // The isolated Test Batch Railway database may not have this table yet.
+  // Create/repair it on demand so the Requests screen never depends on legacy
+  // Regular Batch migrations or tables.
+  async function ensureTestBatchRecordEditRequestsTable() {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS ${editRequestTable} (
+        id BIGSERIAL PRIMARY KEY,
+        record_type VARCHAR(20) NOT NULL,
+        roll_no VARCHAR(64) NOT NULL,
+        student_name TEXT,
+        test_code VARCHAR(64),
+        attendance_date DATE,
+        original_value TEXT,
+        requested_value TEXT NOT NULL,
+        requested_by VARCHAR(64) NOT NULL,
+        requested_by_name TEXT,
+        status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+        reviewed_by VARCHAR(64),
+        review_note TEXT,
+        reviewed_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        applied_at TIMESTAMPTZ
+      )
+    `);
+    await pool.query(`
+      ALTER TABLE ${editRequestTable}
+        ADD COLUMN IF NOT EXISTS record_type VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS roll_no VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS student_name TEXT,
+        ADD COLUMN IF NOT EXISTS test_code VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS attendance_date DATE,
+        ADD COLUMN IF NOT EXISTS original_value TEXT,
+        ADD COLUMN IF NOT EXISTS requested_value TEXT,
+        ADD COLUMN IF NOT EXISTS requested_by VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS requested_by_name TEXT,
+        ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'Pending',
+        ADD COLUMN IF NOT EXISTS reviewed_by VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS review_note TEXT,
+        ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        ADD COLUMN IF NOT EXISTS applied_at TIMESTAMPTZ
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_test_batch_edit_requests_status_created
+        ON ${editRequestTable} (status, created_at DESC)
+    `);
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_test_batch_edit_requests_faculty
+        ON ${editRequestTable} (UPPER(TRIM(requested_by)), created_at DESC)
+    `);
+  }
+
   app.post('/test-batch/record-edit-requests', async (req, res) => {
     const facultyId = String(req.body?.facultyId || '').trim().toUpperCase();
     const type = String(req.body?.recordType || '').trim().toLowerCase();
@@ -576,6 +628,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       return res.status(400).json({ error: 'Attendance date must use YYYY-MM-DD.' });
     }
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       const faculty = await pool.query('SELECT name FROM public.faculty WHERE UPPER(TRIM(faculty_id))=$1 LIMIT 1', [facultyId]);
       if (!faculty.rows.length) return res.status(403).json({ error: 'Faculty account not found.' });
       const student = await pool.query('SELECT name FROM public.students WHERE UPPER(TRIM(roll_no))=$1 LIMIT 1', [rollNo]);
@@ -621,6 +674,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const adminId = String(req.query.adminId || '').trim().toUpperCase();
     if (!isTestBatchAdmin(adminId)) return res.status(403).json({ error: 'Only IG001 and IG002 can review edit requests.' });
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       const result = await pool.query(`SELECT * FROM ${editRequestTable}
         ORDER BY CASE WHEN status='Pending' THEN 0 ELSE 1 END, created_at DESC`);
       return res.json({ requests: result.rows });
@@ -634,6 +688,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
     if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       const result = await pool.query(`SELECT * FROM ${editRequestTable}
         WHERE UPPER(TRIM(requested_by))=$1 ORDER BY created_at DESC`, [facultyId]);
       return res.json({ requests: result.rows });
@@ -647,6 +702,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     const facultyId = String(req.query.facultyId || '').trim().toUpperCase();
     if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       const result = await pool.query(`SELECT * FROM ${editRequestTable}
         WHERE UPPER(TRIM(requested_by))=$1 AND status='Approved' ORDER BY created_at DESC`, [facultyId]);
       return res.json(result.rows);
@@ -662,6 +718,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     if (!isTestBatchAdmin(adminId)) return res.status(403).json({ error: 'Only IG001 and IG002 can review edit requests.' });
     if (!['approve','decline'].includes(decision)) return res.status(400).json({ error: 'Decision must be approve or decline.' });
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       const result = await pool.query(`UPDATE ${editRequestTable}
         SET status=$1, reviewed_by=$2, review_note=$3, reviewed_at=CURRENT_TIMESTAMP
         WHERE id=$4 AND status='Pending' RETURNING *`,
@@ -679,6 +736,7 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
     if (!/^IG\d{3,}$/.test(facultyId) || isTestBatchAdmin(facultyId)) return res.status(403).json({ error: 'Faculty access is required.' });
     const client = await pool.connect();
     try {
+      await ensureTestBatchRecordEditRequestsTable();
       await client.query('BEGIN');
       const result = await client.query(`SELECT * FROM ${editRequestTable}
         WHERE id=$1 AND UPPER(TRIM(requested_by))=$2 AND status='Approved' FOR UPDATE`, [req.params.id, facultyId]);
@@ -951,10 +1009,18 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
       const unregistered = records.find(row => !registered.has(row.rollNo));
       if (unregistered) return res.status(403).json({ error: unregistered.rollNo + ' is not registered for this test.' });
 
-      // Server-side attendance gate: attendance must be saved for this exact
-      // test/date. Present students may receive numeric marks; Absent students
-      // may be recorded as A. Numeric marks require attendance corrected to Present.
+      // Faculty must follow the saved attendance. Admins may directly correct
+      // an already-saved mark even if the attendance record is currently Absent;
+      // first-time numeric marks still require attendance to be Present.
+      const isAdmin = ['IG001', 'IG002'].includes(facultyId);
       for (const row of records) {
+        if (isAdmin) {
+          const existingMark = await pool.query(
+            "SELECT 1 FROM public.marks WHERE UPPER(TRIM(roll_no))=$1 AND UPPER(TRIM(test_code))=$2 LIMIT 1",
+            [row.rollNo, testCode]
+          );
+          if (existingMark.rows.length) continue;
+        }
         const attendanceCheck = await pool.query(
           `SELECT a.status, TO_CHAR(r.test_date, 'YYYY-MM-DD') AS test_date
            FROM public.test_batch_subject_test_registrations r
