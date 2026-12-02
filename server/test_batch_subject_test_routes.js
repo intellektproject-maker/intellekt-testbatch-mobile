@@ -679,8 +679,11 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         ORDER BY CASE WHEN status='Pending' THEN 0 ELSE 1 END, created_at DESC`);
       return res.json({ requests: result.rows });
     } catch (error) {
-      console.error('GET Test Batch edit requests error:', error);
-      return res.status(500).json({ error: 'Unable to load Test Batch edit requests.' });
+      console.error('GET Test Batch edit requests error:', error.stack || error);
+      return res.status(500).json({
+        error: 'Unable to load Test Batch edit requests.',
+        detail: String(error.message || error),
+      });
     }
   });
 
@@ -693,8 +696,11 @@ function registerTestBatchSubjectTestRoutes(app, pool) {
         WHERE UPPER(TRIM(requested_by))=$1 ORDER BY created_at DESC`, [facultyId]);
       return res.json({ requests: result.rows });
     } catch (error) {
-      console.error('GET my Test Batch edit requests error:', error);
-      return res.status(500).json({ error: 'Unable to load your Test Batch edit requests.' });
+      console.error('GET my Test Batch edit requests error:', error.stack || error);
+      return res.status(500).json({
+        error: 'Unable to load your Test Batch edit requests.',
+        detail: String(error.message || error),
+      });
     }
   });
 
