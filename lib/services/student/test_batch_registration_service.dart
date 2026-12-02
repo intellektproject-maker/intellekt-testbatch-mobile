@@ -23,8 +23,8 @@ class TestBatchRegistrationService {
           'is_registered': test['is_registered'] == true,
           'registered_writing_date': test['registered_test_date'],
           'registered_at': test['registered_at'],
-          'registered_slot_start': null,
-          'registered_slot_end': null,
+          'registered_slot_start': test['registered_slot_start'],
+          'registered_slot_end': test['registered_slot_end'],
         };
       }).toList();
     } on DioException catch (e) {
@@ -65,6 +65,8 @@ class TestBatchRegistrationService {
     required String rollNo,
     required String testCode,
     required String testDate,
+    required String slotStart,
+    required String slotEnd,
   }) async {
     try {
       final response = await _dio.post(
@@ -72,6 +74,8 @@ class TestBatchRegistrationService {
         data: {
           'roll_no': rollNo.trim().toUpperCase(),
           'test_date': testDate,
+          'slot_start': slotStart,
+          'slot_end': slotEnd,
         },
       );
       if (response.data is Map) return Map<String, dynamic>.from(response.data);
