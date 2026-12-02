@@ -136,6 +136,8 @@ class _TestBatchMarkStudent {
 
 class _EnterMarksTabState extends State<_EnterMarksTab> {
   List<String> _subjects = [];
+  List<String> _availableClasses = [];
+  List<String> _availableBoards = [];
   List<Map<String, dynamic>> _tests = [];
   List<_TestBatchMarkStudent> _students = [];
   String? _subject;
@@ -148,8 +150,8 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   List<Map<String, dynamic>> get _filteredTests => _tests.where((test) =>
     (_classFilter == null || (test['class'] ?? '').toString() == _classFilter) &&
     (_boardFilter == null || (test['board'] ?? '').toString().toUpperCase() == _boardFilter)).toList();
-  List<String> get _classOptions => _tests.map((test) => (test['class'] ?? '').toString()).where((v) => v.isNotEmpty).toSet().toList()..sort();
-  List<String> get _boardOptions => _tests.map((test) => (test['board'] ?? '').toString().toUpperCase()).where((v) => v.isNotEmpty).toSet().toList()..sort();
+  List<String> get _classOptions => _availableClasses.toSet().toList()..sort();
+  List<String> get _boardOptions => _availableBoards.map((v) => v.toUpperCase()).toSet().toList()..sort();
   bool _loading = true;
   bool _saving = false;
   String? _error;
@@ -297,6 +299,8 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       _classFilter = null;
       _boardFilter = null;
       _tests = [];
+      _availableClasses = [];
+      _availableBoards = [];
       _error = null;
       _message = null;
       _loading = true;
@@ -310,7 +314,31 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
       final tests = raw is List
           ? raw.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList()
           : <Map<String, dynamic>>[];
-      if (mounted) setState(() { _tests = tests; _loading = false; });
+      List<String> classes = [];
+      List<String> boards = [];
+      try {
+        final filtersResponse = await widget.api.get(
+          '/test-batch/mark-entry/filters',
+          queryParameters: {'adminId': widget.adminId, 'subject': subject},
+        );
+        final filters = filtersResponse.data;
+        if (filters is Map) {
+          classes = (filters['classes'] as List? ?? const [])
+              .map((value) => value.toString()).where((value) => value.isNotEmpty).toList();
+          boards = (filters['boards'] as List? ?? const [])
+              .map((value) => value.toString()).where((value) => value.isNotEmpty).toList();
+        }
+      } catch (_) {
+        // Fallback to the registered tests if the filter endpoint is unavailable.
+        classes = tests.map((test) => (test['class'] ?? '').toString()).where((value) => value.isNotEmpty).toSet().toList();
+        boards = tests.map((test) => (test['board'] ?? '').toString()).where((value) => value.isNotEmpty).toSet().toList();
+      }
+      if (mounted) setState(() {
+        _tests = tests;
+        _availableClasses = classes;
+        _availableBoards = boards;
+        _loading = false;
+      });
     } catch (error) {
       if (mounted) setState(() { _error = _friendlyError(error); _loading = false; });
     }
