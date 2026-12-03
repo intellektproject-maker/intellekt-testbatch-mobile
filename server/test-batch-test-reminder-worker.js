@@ -168,7 +168,7 @@ function createTestBatchReminderWorker({
   async function tick(now = new Date()) {
     if (running || stopped) return;
     const local = getLocalParts(now);
-    if (local.hour !== '09' || local.minute !== '00') return;
+    if (local.hour !== '09' || Number(local.minute) > 4) return;
     const minuteKey = local.year + '-' + local.month + '-' + local.day + 'T' + local.hour + ':' + local.minute;
     if (lastProcessedMinute === minuteKey) return;
     running = true;
@@ -190,7 +190,7 @@ function createTestBatchReminderWorker({
   function start() {
     if (timer) return;
     stopped = false;
-    console.log('[Test Batch Reminder] Worker started; daily delivery time 09:00 ' + TIME_ZONE);
+    console.log('[Test Batch Reminder] Worker started; daily delivery window 09:00-09:04 ' + TIME_ZONE);
     void tick();
     timer = setInterval(() => void tick(), intervalMs);
     if (timer.unref) timer.unref();
