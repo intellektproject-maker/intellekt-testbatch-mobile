@@ -8,6 +8,7 @@ const crypto = require("node:crypto");
 const admin = require('firebase-admin');
 const { createNotificationWorker } = require('./app-notification-worker');
 const { createFacultyNotification } = require('./faculty-notification-service');
+const { createTestBatchReminderWorker } = require('./test-batch-test-reminder-worker');
 const app = express();
 
 let firebaseMessaging = null;
@@ -4871,6 +4872,7 @@ const PORT = process.env.PORT || 5050;
 
 let server;
 let notificationWorker;
+let testBatchReminderWorker;
 
 async function ensureFacultyNotificationTaskIdColumn() {
 	await pool.query(`
@@ -4896,6 +4898,12 @@ async function startServer() {
 	} else {
 		console.log('Legacy notification worker disabled for isolated Test Batch service');
 	}
+	testBatchReminderWorker = createTestBatchReminderWorker({
+		pool,
+		sendPushToStudent,
+		createFacultyNotification
+	});
+	testBatchReminderWorker.start();
 	server = app.listen(PORT, '0.0.0.0', () => {
 		console.log(`Server running on port ${PORT}`);
 	});
@@ -4909,6 +4917,7 @@ startServer().catch((error) => {
 async function shutdown(signal) {
 	console.log(`${signal} received; shutting down`);
 	if (notificationWorker) notificationWorker.stop();
+	if (testBatchReminderWorker) testBatchReminderWorker.stop();
 	if (!server) return process.exit(0);
 	server.close(async () => {
 		await pool.end();
