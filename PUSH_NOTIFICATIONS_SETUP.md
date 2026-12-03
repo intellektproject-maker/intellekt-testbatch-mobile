@@ -1,79 +1,57 @@
 # Push notifications setup
 
-The Flutter and Node.js code is integrated. Complete these one-time Firebase steps before testing.
+The Test Batch Flutter app already requests Android notification permission and registers student/faculty FCM device tokens after login. The backend sends event notifications for Test Batch test posting, student registration, attendance, and marks.
 
-## 1. Create the Android app in Firebase
+## 1. Firebase Android app
 
-1. Open Firebase Console and create/select a project.
-2. Add an Android app with package name `com.example.intellekt_mobile`.
-3. Download `google-services.json`.
-4. Place it at `android/app/google-services.json`.
-5. In Firebase Cloud Messaging, ensure the Cloud Messaging API is enabled.
+The repository already contains `android/app/google-services.json` for Firebase project `intellekt-58d37`, with the Android package `com.example.intellekt_mobile`. Do not replace it unless the Firebase project/package is intentionally changed.
 
-## 2. Configure the Node.js server
+In Firebase Console, open this project and confirm Firebase Cloud Messaging is enabled.
+
+## 2. Configure Firebase Admin on the Test Batch Railway service
+
+The backend needs a Firebase service-account private key to send push notifications.
 
 1. Firebase Console -> Project settings -> Service accounts -> Generate new private key.
-2. Keep the downloaded JSON private. Do not add it to Git.
-3. Convert it to a single-line Base64 value in PowerShell:
+2. Keep the downloaded JSON private. Never commit it to Git or share it in chat.
+3. In the **Test Batch backend service only** in Railway, add one of these variables:
 
-   ```powershell
-   [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\firebase-service-account.json"))
-   ```
+   - `FIREBASE_SERVICE_ACCOUNT_JSON`: the complete service-account JSON as a single-line JSON string; or
+   - `FIREBASE_SERVICE_ACCOUNT_BASE64`: the Base64 encoding of that JSON.
 
-4. For local testing, add the output to `server/.env`:
+   The backend supports either variable. Do not add the key to the production Railway project.
 
-   ```env
-   FIREBASE_SERVICE_ACCOUNT_BASE64=PASTE_BASE64_VALUE_HERE
-   ```
+For local testing, place the JSON in `server/.env` as `FIREBASE_SERVICE_ACCOUNT_JSON` (keep `.env` out of Git).
 
-5. For Railway, add the same variable to the deployed mobile-server service.
+## 3. Device registration
 
-## 3. Install and run
-
-From the Flutter project folder:
+From the project folder:
 
 ```powershell
 flutter pub get
 ```
 
-From the `server` folder:
+Build and install the APK on an Android phone, allow notification permission, and sign in once as a student and once as a faculty/admin account on the respective devices. The app registers each FCM token with the Test Batch backend.
 
-```powershell
-npm install
-npm start
+The backend creates the `student_device_tokens` table automatically. Faculty token storage and the faculty notification table must be present from the Test Batch notification migrations.
+
+## 4. Notification events
+
+- Faculty posts a Test Batch test: eligible students matching the test class and board receive a push notification.
+- Student registers for a Test Batch test: faculty and Test Batch admins receive a notification.
+- Faculty saves attendance: each affected student receives their Present/Absent result.
+- Faculty saves marks: each affected student receives a marks-published notification.
+
+Notifications appear in the Android notification shade when the app is in the background. When the app is open, the app displays a local notification.
+
+## 5. Verify the backend
+
+After deploying to the **Test Batch Railway service**, check its logs for:
+
+```text
+Firebase Cloud Messaging initialized
 ```
 
-The server automatically creates `student_device_tokens`. The same SQL is also available in `server/migrations/001_student_device_tokens.sql`.
+If the log says push notifications are disabled, configure one of the service-account variables above and redeploy/restart the Test Batch service.
 
-Run the Flutter app on an Android emulator or physical Android phone. Sign in once so the app can request notification permission and register the device with the server.
-
-## 4. Test one student
-
-Replace the values below and call the deployed/local server:
-
-```powershell
-$body = @{
-  roll_no = "IA001"
-  title = "Test notification"
-  body = "Push notification setup is working"
-  module_name = "general"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method Post `
-  -Uri "http://localhost:5050/mobile/push/send" `
-  -ContentType "application/json" `
-  -Body $body
-```
-
-The server sends push notifications when marks are uploaded and when a new test is scheduled. Attendance does not generate daily alerts; one weekly reminder is sent every Sunday at 5:00 PM using `Asia/Kolkata` by default, covering the full week including the Sunday test. Override the timezone with `ATTENDANCE_NOTIFICATION_TIMEZONE` only when required.
-
-## Expected test order
-
-1. Start the server and confirm `Firebase Cloud Messaging initialized`.
-2. Run the Flutter app on Android.
-3. Allow notification permission.
-4. Log in as the target student.
-5. Send the test request.
-6. Put the app in the background or close it and repeat the test.
-
-Do not test this feature through Edge; notification-bar delivery must be tested on Android.
+Test on Android phones, not in a desktop browser. Do not modify or deploy to production for this work.
