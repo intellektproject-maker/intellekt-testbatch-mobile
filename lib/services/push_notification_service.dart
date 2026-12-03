@@ -327,6 +327,38 @@ class PushNotificationService {
     final normalizedRollNo = rollNo.trim().toUpperCase();
     final prefs = await SharedPreferences.getInstance();
     final key = _inAppNotificationsPrefix + normalizedRollNo;
+
+    // One-time cleanup of legacy Test Batch history for this account.
+    // Other notification modules are deliberately preserved.
+    final cleanupKey = 'test_batch_notification_history_cleaned_$normalizedRollNo';
+    if (prefs.getBool(cleanupKey) != true) {
+      try {
+        await _dio.delete(
+          '/student-notifications/test-batch/${Uri.encodeComponent(normalizedRollNo)}',
+        );
+        final cached = prefs.getStringList(key) ?? <String>[];
+        final preserved = <String>[];
+        for (final raw in cached) {
+          try {
+            final decoded = jsonDecode(raw);
+            final data = decoded is Map ? decoded['data'] : null;
+            final module = data is Map
+                ? (data['module_name'] ?? data['module'] ?? '').toString()
+                : '';
+            if (!module.toLowerCase().startsWith('test-batch')) {
+              preserved.add(raw);
+            }
+          } catch (_) {
+            // Discard malformed legacy cache entries during cleanup.
+          }
+        }
+        await prefs.setStringList(key, preserved);
+        await prefs.setBool(cleanupKey, true);
+      } catch (error) {
+        debugPrint('Legacy Test Batch notification cleanup will retry: $error');
+      }
+    }
+
     final values = prefs.getStringList(key) ?? <String>[];
     final localNotifications = <Map<String, dynamic>>[];
     for (final value in values) {
@@ -379,10 +411,20 @@ class PushNotificationService {
       final seen = <String>{};
       final unique = <Map<String, dynamic>>[];
       for (final item in combined) {
+        final data = item['data'] is Map
+            ? Map<String, dynamic>.from(item['data'] as Map)
+            : <String, dynamic>{};
+        final module = (data['module_name'] ?? data['module'] ?? 'general')
+            .toString()
+            .trim()
+            .toLowerCase();
+        final testCode = (data['test_code'] ?? '').toString().trim().toUpperCase();
+        // Server and FCM timestamps differ for the same event.
         final signature = [
-          item['title'] ?? '',
-          item['body'] ?? '',
-          item['timestamp'] ?? '',
+          module,
+          testCode,
+          (item['title'] ?? '').toString().trim().toLowerCase(),
+          (item['body'] ?? '').toString().trim().toLowerCase().replaceAll(RegExp(r'\\s+'), ' '),
         ].join('|');
         if (seen.add(signature)) unique.add(item);
       }
@@ -397,10 +439,13 @@ class PushNotificationService {
   }
 
   Future<void> clearInAppNotifications(String rollNo) async {
+    final normalizedRollNo = rollNo.trim().toUpperCase();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(
-      _inAppNotificationsPrefix + rollNo.trim().toUpperCase(),
+    await prefs.remove(_inAppNotificationsPrefix + normalizedRollNo);
+    await _dio.delete(
+      '/student-notifications/test-batch/${Uri.encodeComponent(normalizedRollNo)}',
     );
+    await prefs.setBool('test_batch_notification_history_cleaned_$normalizedRollNo', true);
   }
 
   Future<void> _showForegroundNotification(RemoteMessage message) async {
