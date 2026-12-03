@@ -4883,6 +4883,7 @@ async function startServer() {
 	await ensureFacultyNotificationTaskIdColumn();
 	await ensureTestBatchSubjectTestsTable(pool);
 	await ensureStudentDeviceTokensTable();
+	await ensureStudentNotificationsTable();
 	// The isolated Test Batch service does not have legacy fee/task/event
 	// tables. Keep the legacy worker opt-in so it cannot query those tables
 	// or flood the Test Batch deployment logs.
@@ -4916,6 +4917,23 @@ async function shutdown(signal) {
 	setTimeout(() => process.exit(1), 10000).unref();
 }
 
+async function ensureStudentNotificationsTable() {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS student_notifications (
+            id BIGSERIAL PRIMARY KEY,
+            roll_no VARCHAR(100) NOT NULL,
+            module_name VARCHAR(100) NOT NULL DEFAULT 'general',
+            message TEXT NOT NULL,
+            is_read BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    `);
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_student_notifications_roll_created
+        ON student_notifications (UPPER(TRIM(roll_no)), created_at DESC)
+    `);
+}
+
 async function ensureStudentDeviceTokensTable() {
     await pool.query(`
         CREATE TABLE IF NOT EXISTS student_device_tokens (
@@ -4935,7 +4953,20 @@ async function ensureStudentDeviceTokensTable() {
 }
 
 async function sendPushToStudent(rollNo, title, body, data = {}) {
-	if (!firebaseMessaging) return { successCount: 0, failureCount: 0, disabled: true };
+	const normalizedRollNo = String(rollNo || '').toUpperCase().trim();
+	if (!normalizedRollNo || !title || !body) {
+		return { successCount: 0, failureCount: 0, skipped: true };
+	}
+
+	// Persist every event so the student's in-app notification centre works
+	// even when Firebase credentials are not configured or push delivery fails.
+	await pool.query(
+		`INSERT INTO student_notifications (roll_no, module_name, message, is_read)
+		 VALUES ($1, $2, $3, FALSE)`,
+		[normalizedRollNo, String(data.module_name || 'general'), String(body)]
+	);
+
+	if (!firebaseMessaging) return { successCount: 0, failureCount: 0, disabled: true, saved: true };
 
 	const result = await pool.query(
     	`SELECT device_token AS token
