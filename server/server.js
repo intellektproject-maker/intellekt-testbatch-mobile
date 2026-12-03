@@ -3604,11 +3604,13 @@ async function ensureDailyTasksForToday() {
 }
 
 app.get('/faculty-tasks/:facultyId', async (req, res) => {
+	// Legacy task management is not part of the isolated Test Batch app.
+	return res.json([]);
 	const { facultyId } = req.params;
 
 	try {
-		await cleanupCompletedTasks();
-		await ensureDailyTasksForToday();
+		// Legacy faculty task cleanup/scheduling is disabled for Test Batch.
+
 
 		const result = await pool.query(
 			`
@@ -3659,6 +3661,8 @@ app.get('/faculty-tasks/:facultyId', async (req, res) => {
 });
 
 app.get('/faculty-tasks-all', async (req, res) => {
+	// Legacy task management is not part of the isolated Test Batch app.
+	return res.json([]);
 	const loginFacultyId = req.query.loginFacultyId;
 
 	try {
@@ -3668,7 +3672,8 @@ app.get('/faculty-tasks-all', async (req, res) => {
 			});
 		}
 
-		await cleanupCompletedTasks();
+		// Legacy faculty task cleanup is disabled for Test Batch.
+
 
 		const result = await pool.query(`
 				SELECT
@@ -3705,6 +3710,8 @@ app.get('/faculty-tasks-all', async (req, res) => {
 });
 
 app.get('/faculty-daily-tasks-all', async (req, res) => {
+	// Legacy task management is not part of the isolated Test Batch app.
+	return res.json([]);
 	const loginFacultyId = req.query.loginFacultyId;
 
 	try {
@@ -3714,7 +3721,8 @@ app.get('/faculty-daily-tasks-all', async (req, res) => {
 			});
 		}
 
-		await ensureDailyTasksForToday();
+		// Legacy daily task generation is disabled for Test Batch.
+
 
 		const today = new Date().toISOString().slice(0, 10);
 
