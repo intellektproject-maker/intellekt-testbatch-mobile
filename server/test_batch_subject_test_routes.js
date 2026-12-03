@@ -509,14 +509,43 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
           Math.round(hours * 60), to, hours]);
       await client.query('COMMIT');
 
-      // Notify students matching the posted test's class and board.
+      // Notify Test Batch students matching the posted test's class and board.
       try {
         const studentsResult = await pool.query(
           `SELECT UPPER(TRIM(roll_no)) AS roll_no
            FROM public.students
            WHERE TRIM(class::TEXT) = TRIM($1)
              AND UPPER(TRIM(board::TEXT)) = UPPER(TRIM($2))
-             AND UPPER(TRIM(roll_no)) ~ '^IA[0-9]+
+             AND UPPER(TRIM(roll_no)) ~ '^IA[0-9]+$'`,
+          [className, board]
+        );
+
+        await Promise.allSettled(studentsResult.rows.map(student =>
+          sendPushToStudent(
+            student.roll_no,
+            'New Test Posted',
+            `${subject} test ${testCode} is now available for registration.`,
+            {
+              module_name: 'test-batch-test',
+              roll_no: student.roll_no,
+              test_code: testCode,
+              subject_name: subject
+            }
+          )
+        ));
+      } catch (notificationError) {
+        console.error('Test Batch posted-test student notification failed:', notificationError);
+      }
+
+      res.status(201).json({
+        message: 'Test posted successfully.',
+        test: {
+          ...result.rows[0],
+          subject_name: subject,
+          status: 'Scheduled',
+          registration_count: 0
+        }
+      });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       if (error.code === '23505') return res.status(409).json({ error: 'Test code already exists.' });
