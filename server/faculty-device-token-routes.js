@@ -1,6 +1,5 @@
 const express = require('express');
 const pool = require('./db');
-const { createFacultyNotificationWorker } = require('./faculty-notification-worker');
 
 if (!express.application.__facultyDeviceTokenRoutesInstalled) {
   const originalListen = express.application.listen;
@@ -64,15 +63,6 @@ if (!express.application.__facultyDeviceTokenRoutesInstalled) {
         }
       });
 
-      if (!app.__facultyNotificationWorkerStarted) {
-        app.__facultyNotificationWorkerStarted = true;
-        try {
-          app.__facultyNotificationWorker = createFacultyNotificationWorker({ pool });
-          app.__facultyNotificationWorker.start();
-        } catch (error) {
-          console.error('Faculty notification worker failed to start:', error);
-        }
-      }
     }
 
     return originalListen.apply(app, args);
