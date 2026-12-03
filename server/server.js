@@ -44,6 +44,15 @@ if (firebaseServiceAccountValue) {
 app.use(cors());
 app.use(express.json());
 
+// Backward-compatible alias for older Test Batch APK builds that post to
+// /test-batch/testsubject-tests. Keep the canonical route at /subject-tests.
+app.use((req, res, next) => {
+  if (req.path === '/test-batch/testsubject-tests') {
+    req.url = req.url.replace('/test-batch/testsubject-tests', '/test-batch/subject-tests');
+  }
+  next();
+});
+
 // Register JSON API routes only after the request body parser.
 // Otherwise POST/PUT handlers run with req.body undefined.
 registerTestBatchSubjectTestRoutes(app, pool, { sendPushToStudent, createFacultyNotification });
