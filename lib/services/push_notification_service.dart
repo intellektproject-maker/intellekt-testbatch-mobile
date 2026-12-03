@@ -424,7 +424,7 @@ class PushNotificationService {
           module,
           testCode,
           (item['title'] ?? '').toString().trim().toLowerCase(),
-          (item['body'] ?? '').toString().trim().toLowerCase().replaceAll(RegExp(r'\\s+'), ' '),
+          (item['body'] ?? '').toString().trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' '),
         ].join('|');
         if (seen.add(signature)) unique.add(item);
       }
