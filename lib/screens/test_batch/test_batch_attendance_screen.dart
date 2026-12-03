@@ -251,7 +251,7 @@ class _AttendanceColumn extends StatelessWidget {
           child: Text(
             '$title (${records.length})',
             textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.w800, color: color.shade700),
+            style: TextStyle(fontWeight: FontWeight.w800, color: color),
           ),
         ),
         const SizedBox(height: 8),
