@@ -753,15 +753,25 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         (record_type,roll_no,student_name,test_code,attendance_date,original_value,requested_value,requested_by,requested_by_name)
         VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,$9) RETURNING *`,
         [type, rollNo, student.rows[0].name, testCode || null, attendanceDate || null, original, requestedValue, facultyId, faculty.rows[0].name]);
-      // Notifications are best-effort: the request itself must still succeed
-      // on a clean Test Batch database without legacy notification tables.
-      try {
-        const notice = faculty.rows[0].name + ' requested edit approval for ' + rollNo + ' (' + type + ').';
-        await pool.query(`INSERT INTO faculty_notifications (faculty_id,module_name,message)
-          VALUES ('IG001','record-edit-request',$1),('IG002','record-edit-request',$1)`, [notice]);
-      } catch (notificationError) {
-        console.warn('Test Batch edit request notification skipped:', notificationError.message);
-      }
+      // Notify both admins in the app and through Firebase push.
+      const notice = faculty.rows[0].name + ' requested edit approval for ' + rollNo +
+        ' (' + type + (testCode ? ', test ' + testCode : ', date ' + attendanceDate) + ').';
+      await Promise.allSettled(['IG001', 'IG002'].map(adminId =>
+        createFacultyNotification(pool, {
+          facultyId: adminId,
+          moduleName: 'record-edit-request',
+          title: 'Test Batch Edit Approval Requested',
+          message: notice,
+          data: {
+            module_name: 'record-edit-request',
+            notification_type: 'test_batch_edit_request',
+            record_type: type,
+            roll_no: rollNo,
+            test_code: testCode,
+            attendance_date: attendanceDate
+          }
+        })
+      ));
       return res.status(201).json({ message: 'Edit request sent to admins.', request: inserted.rows[0] });
     } catch (error) {
       console.error('POST Test Batch edit request error:', error);
@@ -871,6 +881,28 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       }
       await client.query(`UPDATE ${editRequestTable} SET status='Applied', applied_at=CURRENT_TIMESTAMP WHERE id=$1`, [request.id]);
       await client.query('COMMIT');
+
+      // Tell the student immediately when an approved marks/attendance edit is applied.
+      try {
+        const newValue = String(req.body?.newValue ?? request.requested_value).trim();
+        if (String(request.record_type) === 'marks') {
+          await sendPushToStudent(
+            request.roll_no,
+            'Test Marks Updated',
+            'Your marks for test ' + request.test_code + ' have been updated.',
+            { module_name: 'test-batch-marks', notification_type: 'marks_edited', roll_no: request.roll_no, test_code: request.test_code }
+          );
+        } else if (String(request.record_type) === 'attendance') {
+          await sendPushToStudent(
+            request.roll_no,
+            'Test Attendance Updated',
+            'Your attendance for test ' + (request.test_code || '') + ' has been updated to ' + newValue + '.',
+            { module_name: 'test-batch-attendance', notification_type: 'attendance_edited', roll_no: request.roll_no, test_code: request.test_code || '', attendance_date: request.attendance_date, attendance_status: newValue }
+          );
+        }
+      } catch (notificationError) {
+        console.error('Approved Test Batch edit push failed:', notificationError);
+      }
       return res.json({ message: 'Approved edit applied successfully.' });
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
