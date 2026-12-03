@@ -42,7 +42,7 @@ app.use(express.json());
 
 // Register JSON API routes only after the request body parser.
 // Otherwise POST/PUT handlers run with req.body undefined.
-registerTestBatchSubjectTestRoutes(app, pool);
+registerTestBatchSubjectTestRoutes(app, pool, { sendPushToStudent, createFacultyNotification });
 
 /* =========================================================
 	HELPERS
