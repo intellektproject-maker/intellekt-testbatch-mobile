@@ -159,23 +159,28 @@ class _SubjectAttendanceScreen extends StatelessWidget {
               ),
             )
           else
-            ...records.map((item) {
-              final isPresent = item['status']?.toString().toLowerCase() == 'present';
-              return Card(
-                elevation: 2,
-                margin: const EdgeInsets.only(bottom: 10),
-                child: ListTile(
-                  leading: Icon(isPresent ? Icons.check_circle_outline : Icons.cancel_outlined, color: isPresent ? Colors.green : Colors.red),
-                  title: Text(item['test_code']?.toString() ?? '-', style: const TextStyle(fontWeight: FontWeight.w800, color: AppColors.primary)),
-                  subtitle: Text(
-                    'Writing Date: ' + formatDate(item['attendance_date']) +
-                    '\nEntered/Updated By: ' + (item['edited_by_name'] ?? item['marked_by_name'] ?? '-').toString() +
-                    '\nDate/Time: ' + (DateTime.tryParse((item['edited_at'] ?? item['marked_at'] ?? '').toString())?.toLocal().toString().split('.').first ?? '-'),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _AttendanceColumn(
+                    title: 'Present',
+                    color: Colors.green,
+                    records: records.where((item) => item['status']?.toString().toLowerCase() == 'present').toList(),
+                    formatDate: formatDate,
                   ),
-                  trailing: Text(item['status']?.toString() ?? '-', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: isPresent ? Colors.green.shade700 : Colors.red.shade700)),
                 ),
-              );
-            }),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _AttendanceColumn(
+                    title: 'Absent',
+                    color: Colors.red,
+                    records: records.where((item) => item['status']?.toString().toLowerCase() == 'absent').toList(),
+                    formatDate: formatDate,
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -216,4 +221,69 @@ class _SummaryCard extends StatelessWidget {
       ]),
     ),
   );
+}
+
+
+class _AttendanceColumn extends StatelessWidget {
+  final String title;
+  final Color color;
+  final List<Map<String, dynamic>> records;
+  final String Function(dynamic) formatDate;
+
+  const _AttendanceColumn({
+    required this.title,
+    required this.color,
+    required this.records,
+    required this.formatDate,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Text(
+            '$title (${records.length})',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontWeight: FontWeight.w800, color: color.shade700),
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (records.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+            child: Text('No records', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+          )
+        else
+          ...records.map((item) {
+            final changedAt = DateTime.tryParse((item['edited_at'] ?? item['marked_at'] ?? '').toString())?.toLocal();
+            final changedAtText = changedAt == null ? '-' : changedAt.toString().split('.').first;
+            return Card(
+              elevation: 1,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(9),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item['test_code']?.toString() ?? '-', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: AppColors.primary)),
+                    const SizedBox(height: 5),
+                    Text(formatDate(item['attendance_date']), style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 4),
+                    Text('By: ${(item['edited_by_name'] ?? item['marked_by_name'] ?? '-').toString()}', style: const TextStyle(fontSize: 10, color: Color(0xFF6B7280))),
+                    Text(changedAtText, style: const TextStyle(fontSize: 10, color: Color(0xFF6B7280))),
+                  ],
+                ),
+              ),
+            );
+          }),
+      ],
+    );
+  }
 }
