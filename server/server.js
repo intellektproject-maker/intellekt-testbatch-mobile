@@ -1239,6 +1239,26 @@ app.get('/student-notifications/:roll', async (req, res) => {
 	}
 });
 
+app.delete('/student-notifications/test-batch/:roll', async (req, res) => {
+	const rollNo = String(req.params.roll || '').trim().toUpperCase();
+	if (!/^IA[0-9]{3,}$/.test(rollNo)) {
+		return res.status(400).json({ error: 'Invalid Test Batch student roll number' });
+	}
+
+	try {
+		const result = await pool.query(
+			`DELETE FROM student_notifications
+			 WHERE UPPER(TRIM(roll_no)) = $1
+			   AND LOWER(TRIM(module_name)) LIKE 'test-batch%'`,
+			[rollNo]
+		);
+		return res.json({ success: true, deleted: result.rowCount || 0 });
+	} catch (err) {
+		console.error('DELETE Test Batch notification history error:', err);
+		return res.status(500).json({ error: 'Failed to clear old Test Batch notifications' });
+	}
+});
+
 app.put('/student-notifications/read', async (req, res) => {
 	const { roll_no, module_name } = req.body;
 
