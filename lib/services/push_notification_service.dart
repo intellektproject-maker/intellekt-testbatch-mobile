@@ -324,19 +324,76 @@ class PushNotificationService {
   }
 
   Future<List<Map<String, dynamic>>> getInAppNotifications(String rollNo) async {
+    final normalizedRollNo = rollNo.trim().toUpperCase();
     final prefs = await SharedPreferences.getInstance();
-    final key = _inAppNotificationsPrefix + rollNo.trim().toUpperCase();
+    final key = _inAppNotificationsPrefix + normalizedRollNo;
     final values = prefs.getStringList(key) ?? <String>[];
-    final notifications = <Map<String, dynamic>>[];
+    final localNotifications = <Map<String, dynamic>>[];
     for (final value in values) {
       try {
         final decoded = jsonDecode(value);
         if (decoded is Map<String, dynamic>) {
-          notifications.add(decoded);
+          localNotifications.add(decoded);
         }
       } catch (_) {}
     }
-    return notifications;
+
+    // Load server-persisted notifications as well as notifications received
+    // locally by FCM. This keeps the bell populated after reinstall/login and
+    // when the app was offline while an event was created.
+    try {
+      final response = await _dio.get(
+        '/student-notifications/${Uri.encodeComponent(normalizedRollNo)}',
+      );
+      final remoteRows = response.data is List
+          ? (response.data as List)
+          : const <dynamic>[];
+      final remoteNotifications = remoteRows
+          .whereType<Map>()
+          .map((row) {
+            final module = row['module_name']?.toString() ?? 'general';
+            final title = switch (module.toLowerCase()) {
+              'test-batch-test' => 'New Test Posted',
+              'test-batch-attendance' => 'Test Attendance Updated',
+              'test-batch-marks' => 'Test Marks Published',
+              _ => 'INTELLEKT Notification',
+            };
+            return <String, dynamic>{
+              'id': row['id'],
+              'title': title,
+              'body': row['message']?.toString() ?? '',
+              'timestamp': row['created_at']?.toString() ??
+                  DateTime.now().toIso8601String(),
+              'data': <String, dynamic>{
+                'module_name': module,
+                'roll_no': normalizedRollNo,
+              },
+            };
+          })
+          .toList();
+
+      final combined = <Map<String, dynamic>>[
+        ...remoteNotifications,
+        ...localNotifications,
+      ];
+      final seen = <String>{};
+      final unique = <Map<String, dynamic>>[];
+      for (final item in combined) {
+        final signature = [
+          item['title'] ?? '',
+          item['body'] ?? '',
+          item['timestamp'] ?? '',
+        ].join('|');
+        if (seen.add(signature)) unique.add(item);
+      }
+      unique.sort((a, b) => (b['timestamp'] ?? '')
+          .toString()
+          .compareTo((a['timestamp'] ?? '').toString()));
+      return unique.take(_maxInAppNotifications).toList();
+    } catch (error) {
+      debugPrint('Server notification history unavailable: $error');
+      return localNotifications;
+    }
   }
 
   Future<void> clearInAppNotifications(String rollNo) async {
