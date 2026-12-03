@@ -12,10 +12,21 @@ class TestBatchMarksScreen extends StatelessWidget {
     String subject,
   ) {
     final key = subject.toLowerCase();
-    return marks.where((mark) {
+    final subjectMarks = marks.where((mark) {
       final name = mark['subject_name']?.toString().toLowerCase() ?? '';
       return name.contains(key);
     }).toList();
+
+    // FIFO: show the oldest test first and the newest test last.
+    subjectMarks.sort((a, b) {
+      final dateA = DateTime.tryParse(a['test_date']?.toString() ?? '');
+      final dateB = DateTime.tryParse(b['test_date']?.toString() ?? '');
+      if (dateA != null && dateB != null) return dateA.compareTo(dateB);
+      if (dateA != null) return -1;
+      if (dateB != null) return 1;
+      return (a['test_code']?.toString() ?? '').compareTo(b['test_code']?.toString() ?? '');
+    });
+    return subjectMarks;
   }
 
   double _number(dynamic value) => double.tryParse(value?.toString() ?? '') ?? 0;
