@@ -407,9 +407,13 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         const facultyResult = await pool.query(
           'SELECT faculty_id FROM public.faculty WHERE faculty_id IS NOT NULL'
         );
-        const facultyIds = [...new Set(facultyResult.rows
-          .map(row => String(row.faculty_id || '').trim().toUpperCase())
-          .filter(Boolean))];
+        const facultyIds = [...new Set([
+          'IG001',
+          'IG002',
+          ...facultyResult.rows
+            .map(row => String(row.faculty_id || '').trim().toUpperCase())
+            .filter(Boolean)
+        ])];
         await Promise.allSettled(facultyIds.map(facultyId =>
           createFacultyNotification(pool, {
             facultyId,
