@@ -12,11 +12,15 @@ const app = express();
 
 let firebaseMessaging = null;
 
-if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+const firebaseServiceAccountValue =
+  process.env.FIREBASE_SERVICE_ACCOUNT_JSON ||
+  (process.env.FIREBASE_SERVICE_ACCOUNT_BASE64
+    ? Buffer.from(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64, 'base64').toString('utf8')
+    : '');
+
+if (firebaseServiceAccountValue) {
   try {
-    const serviceAccount = JSON.parse(
-      process.env.FIREBASE_SERVICE_ACCOUNT_JSON
-    );
+    const serviceAccount = JSON.parse(firebaseServiceAccountValue);
 
     admin.initializeApp({
       credential: admin.credential.cert(serviceAccount)
