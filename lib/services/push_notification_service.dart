@@ -632,8 +632,8 @@ class PushNotificationService {
           .trim()
           .toLowerCase();
       if (notificationType == 'test_batch_edit_approved') {
-        if (recordType == 'marks') return AppRoutes.facultyEnterMarks;
-        if (recordType == 'attendance') return AppRoutes.facultyEnterAttendance;
+        if (recordType == 'marks') return AppRoutes.testBatchEnterMarks;
+        if (recordType == 'attendance') return AppRoutes.testBatchEnterAttendance;
       }
     }
 
