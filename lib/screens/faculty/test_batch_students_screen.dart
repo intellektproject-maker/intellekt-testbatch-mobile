@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
@@ -46,11 +48,46 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
           if (_search.text.trim().isNotEmpty) 'search': _search.text.trim(),
         },
       );
-      final data = response.data;
-      final raw = data is Map ? data['students'] : data;
-      final rows = raw is List
-          ? raw.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList()
-          : <Map<String, dynamic>>[];
+      dynamic data = response.data;
+
+      // Dio normally decodes application/json automatically. Some deployments
+      // or proxies may return the JSON body as a String, so decode that safely.
+      if (data is String) {
+        try {
+          data = jsonDecode(data);
+        } on FormatException {
+          throw const FormatException('The students API returned invalid JSON.');
+        }
+      }
+
+      // Accept { students: [...] }, a direct [...] response, or a nested
+      // { data: { students: [...] } } wrapper.
+      dynamic raw;
+      if (data is List) {
+        raw = data;
+      } else if (data is Map) {
+        raw = data['students'];
+        if (raw == null && data['data'] is Map) {
+          raw = (data['data'] as Map)['students'];
+        }
+        if (raw == null && data['data'] is List) {
+          raw = data['data'];
+        }
+      }
+
+      if (raw is! List) {
+        throw FormatException(
+          'Unexpected students API response type: ${data.runtimeType}.',
+        );
+      }
+
+      final rows = raw
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .where((row) => (row['roll_no'] ?? '').toString().trim().isNotEmpty)
+          .toList();
+
+      debugPrint('IA Students: received ${rows.length} student records');
       if (!mounted) return;
       setState(() {
         _students = rows;
