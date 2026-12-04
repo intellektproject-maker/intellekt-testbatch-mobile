@@ -157,8 +157,7 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
     required List<String> options,
     required ValueChanged<String?> onChanged,
   }) {
-    return Expanded(
-      child: DropdownButtonFormField<String>(
+    return DropdownButtonFormField<String>(
         value: value,
         isExpanded: true,
         decoration: InputDecoration(
@@ -182,8 +181,7 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
               )),
         ],
         onChanged: onChanged,
-      ),
-    );
+      );
   }
 
   @override
@@ -232,19 +230,21 @@ class _TestBatchStudentsScreenState extends State<TestBatchStudentsScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(
               children: [
-                _filterDropdown(
+                Expanded(
+                  child: _filterDropdown(
                   label: 'Class',
                   value: _selectedClass,
                   options: _classOptions,
                   onChanged: (value) => setState(() => _selectedClass = value),
-                ),
+                )),
                 const SizedBox(width: 10),
-                _filterDropdown(
+                Expanded(
+                  child: _filterDropdown(
                   label: 'Board',
                   value: _selectedBoard,
                   options: _boardOptions,
                   onChanged: (value) => setState(() => _selectedBoard = value),
-                ),
+                )),
               ],
             ),
           ),
