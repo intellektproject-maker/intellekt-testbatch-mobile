@@ -265,7 +265,12 @@ class AppRouter {
             detailOnly: true,
           ),
         ),
-        GoRoute(path: AppRoutes.testBatchDashboard, builder: (context, state) => const TestBatchDashboard()),
+        GoRoute(
+          path: AppRoutes.testBatchDashboard,
+          builder: (context, state) => TestBatchDashboard(
+            openFeature: state.uri.queryParameters['open'],
+          ),
+        ),
         GoRoute(
           path: AppRoutes.testBatchRegistration,
           builder: (context, state) => TestBatchRegistrationScreen(
