@@ -9,7 +9,9 @@ import '../../services/push_notification_service.dart';
 import '../../routes/app_routes.dart';
 
 class TestBatchDashboard extends StatefulWidget {
-  const TestBatchDashboard({super.key});
+  final String? openFeature;
+
+  const TestBatchDashboard({super.key, this.openFeature});
 
   @override
   State<TestBatchDashboard> createState() => _TestBatchDashboardState();
@@ -17,6 +19,7 @@ class TestBatchDashboard extends StatefulWidget {
 
 class _TestBatchDashboardState extends State<TestBatchDashboard> {
   String _rollNo = '';
+  String? _handledOpenFeature;
 
   @override
   void didChangeDependencies() {
@@ -25,8 +28,23 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
     final id = auth.user?.id.trim().toUpperCase() ?? '';
     if (id.isEmpty || !auth.isTestBatchStudent || _rollNo == id) return;
     _rollNo = id;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) context.read<TestBatchProvider>().load(_rollNo);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final provider = context.read<TestBatchProvider>();
+      await provider.load(_rollNo);
+      if (!mounted) return;
+      final feature = widget.openFeature?.trim().toLowerCase();
+      if (feature == null ||
+          feature.isEmpty ||
+          _handledOpenFeature == feature) {
+        return;
+      }
+      _handledOpenFeature = feature;
+      if (feature == 'marks') {
+        context.push(AppRoutes.testBatchMarks);
+      } else if (feature == 'attendance') {
+        context.push(AppRoutes.testBatchAttendance);
+      }
     });
   }
 
