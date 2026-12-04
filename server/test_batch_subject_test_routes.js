@@ -839,7 +839,38 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         WHERE id=$4 AND status='Pending' RETURNING *`,
         [decision === 'approve' ? 'Approved' : 'Declined', adminId, String(req.body?.note || ''), req.params.id]);
       if (!result.rows.length) return res.status(404).json({ error: 'Pending edit request not found.' });
-      return res.json({ message: 'Request ' + decision + 'd.', request: result.rows[0] });
+
+      const reviewedRequest = result.rows[0];
+      const approved = decision === 'approve';
+      const facultyNotice = 'Your edit request for ' + reviewedRequest.roll_no +
+        (reviewedRequest.test_code ? ' (test ' + reviewedRequest.test_code + ')' : '') +
+        ' was ' + (approved ? 'approved' : 'declined') + ' by ' + adminId + '.' +
+        (reviewedRequest.review_note ? ' Review note: ' + reviewedRequest.review_note : '');
+
+      // Notify the requesting faculty member immediately by push and in-app history.
+      // This is sent only after the request status has been successfully updated.
+      try {
+        await createFacultyNotification(pool, {
+          facultyId: reviewedRequest.requested_by,
+          moduleName: 'record-edit-request',
+          title: approved ? 'Edit Request Approved' : 'Edit Request Declined',
+          message: facultyNotice,
+          data: {
+            module_name: 'record-edit-request',
+            notification_type: approved ? 'test_batch_edit_approved' : 'test_batch_edit_declined',
+            request_id: reviewedRequest.id,
+            record_type: reviewedRequest.record_type,
+            roll_no: reviewedRequest.roll_no,
+            test_code: reviewedRequest.test_code || '',
+            attendance_date: reviewedRequest.attendance_date || '',
+            decision: approved ? 'approved' : 'declined'
+          }
+        });
+      } catch (notificationError) {
+        console.error('Test Batch edit decision faculty notification failed:', notificationError);
+      }
+
+      return res.json({ message: 'Request ' + decision + 'd.', request: reviewedRequest });
     } catch (error) {
       console.error('Review Test Batch edit request error:', error);
       return res.status(500).json({ error: 'Unable to review Test Batch edit request.' });
