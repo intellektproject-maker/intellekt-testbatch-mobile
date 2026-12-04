@@ -677,13 +677,15 @@ class PushNotificationService {
       }
 
       switch (module) {
+        // Load the Test Batch dashboard first so its provider has the
+        // student's registrations/subjects before opening the summary page.
         case 'attendance':
         case 'test-batch-attendance':
-          return AppRoutes.testBatchAttendance;
+          return '${AppRoutes.testBatchDashboard}?open=attendance';
         case 'marks':
         case 'mark':
         case 'test-batch-marks':
-          return AppRoutes.testBatchMarks;
+          return '${AppRoutes.testBatchDashboard}?open=marks';
         case 'test-batch-student-test':
         case 'test-batch-registration':
         case 'test-registration':
