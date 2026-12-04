@@ -618,6 +618,25 @@ class PushNotificationService {
       }
     }
 
+    // When faculty taps an approved Test Batch edit notification, open
+    // the exact data-entry section they were given permission to edit.
+    // Declined requests and all other notifications keep their normal routing.
+    if (auth.isFaculty) {
+      final notificationType = (data['notification_type'] ??
+              nested['notification_type'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      final recordType = (data['record_type'] ?? nested['record_type'] ?? '')
+          .toString()
+          .trim()
+          .toLowerCase();
+      if (notificationType == 'test_batch_edit_approved') {
+        if (recordType == 'marks') return AppRoutes.facultyEnterMarks;
+        if (recordType == 'attendance') return AppRoutes.facultyEnterAttendance;
+      }
+    }
+
     // Faculty notifications must never be routed into student pages.
     if (auth.isFaculty) {
       switch (module) {
