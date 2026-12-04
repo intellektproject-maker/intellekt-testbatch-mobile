@@ -34,6 +34,7 @@ class AppRoutes {
   static const testBatchAdminTests = '/faculty/test-batch/tests';
   static const testBatchStudentStatus = '/faculty/test-batch/student-status';
   static const testBatchAdminActions = '/faculty/test-batch/admin-actions';
+  static const testBatchEditRequests = '/faculty/test-batch/edit-requests';
   static const facultyRegisteredStudents = '/faculty/registered-students';
   static const facultyPostTest = '/faculty/post-test';
   static const facultyEnterMarks = '/faculty/enter-marks';
