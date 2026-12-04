@@ -81,6 +81,8 @@ class AppRouter {
             location == AppRoutes.testBatchStudentStatus ||
             location == AppRoutes.testBatchAdminActions ||
             location == AppRoutes.testBatchEditRequests ||
+            location == AppRoutes.testBatchEnterMarks ||
+            location == AppRoutes.testBatchEnterAttendance ||
             location == AppRoutes.facultyRegisteredStudents ||
             location == AppRoutes.facultyPostTest ||
             location == AppRoutes.facultyEnterMarks ||
@@ -231,6 +233,22 @@ class AppRouter {
           path: AppRoutes.testBatchEditRequests,
           builder: (context, state) => TestBatchEditRequestsScreen(
             userId: authProvider.user?.id.trim().toUpperCase() ?? '',
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.testBatchEnterMarks,
+          builder: (context, state) => TestBatchAdminActionsScreen(
+            adminId: authProvider.user?.id.trim().toUpperCase() ?? '',
+            initialTabIndex: 1,
+            standaloneFeature: true,
+          ),
+        ),
+        GoRoute(
+          path: AppRoutes.testBatchEnterAttendance,
+          builder: (context, state) => TestBatchAdminActionsScreen(
+            adminId: authProvider.user?.id.trim().toUpperCase() ?? '',
+            initialTabIndex: 2,
+            standaloneFeature: true,
           ),
         ),
         GoRoute(
