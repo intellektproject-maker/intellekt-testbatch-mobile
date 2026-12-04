@@ -2995,7 +2995,9 @@ app.delete('/faculty/:faculty_id', async (req, res) => {
 app.get('/test-batch/students-view', async (req, res) => {
   const search = String(req.query.search || '').trim();
   const values = [];
-  let where = "WHERE UPPER(TRIM(s.roll_no)) ~ '^IA[0-9]+$'";
+  // Include all existing IA student roll-number variants (for example IA001,
+  // IA-001, or IA/001). This directory reads only from public.students.
+  let where = "WHERE UPPER(TRIM(s.roll_no)) LIKE 'IA%'";
   if (search) {
     values.push(`%${search}%`);
     where += ` AND (s.roll_no ILIKE $1 OR s.name ILIKE $1)`;
