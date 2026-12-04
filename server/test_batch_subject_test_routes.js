@@ -308,7 +308,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [rollNo]);
 
       const studentResult = await client.query(
-        `SELECT roll_no, class, board FROM public.students
+        `SELECT roll_no, name, class, board FROM public.students
          WHERE UPPER(TRIM(roll_no)) = $1 LIMIT 1`, [rollNo]
       );
       if (!studentResult.rows.length) {
@@ -417,11 +417,11 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         await Promise.allSettled(facultyIds.map(facultyId =>
           createFacultyNotification(pool, {
             facultyId,
-            moduleName: 'test-batch-admin-registration',
+            moduleName: 'test-batch-registration-status',
             title: 'New Test Registration',
-            message: `Student ${rollNo} registered for test ${testCode} on ${testDate}.`,
+            message: `${student.name || 'Student'} (${rollNo}) registered for test ${testCode} on ${testDate}.`,
             data: {
-              module_name: 'test-batch-admin-registration',
+              module_name: 'test-batch-registration-status',
               roll_no: rollNo,
               test_code: testCode,
               test_date: testDate
