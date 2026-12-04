@@ -5021,7 +5021,16 @@ async function sendPushToStudent(rollNo, title, body, data = {}) {
 			data: Object.fromEntries(
 				Object.entries(data).map(([key, value]) => [key, String(value)])
 			),
-			android: { priority: 'high' }
+			android: {
+				priority: 'high',
+				notification: {
+					channelId: 'intellekt_high_importance',
+					sound: 'default',
+					defaultSound: true,
+					defaultVibrateTimings: true,
+					visibility: 'public'
+				}
+			}
 		});
 		successCount += response.successCount;
 		failureCount += response.failureCount;
