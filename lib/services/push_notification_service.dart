@@ -572,12 +572,23 @@ class PushNotificationService {
       return AppRoutes.facultyTasks;
     }
 
+    // Test Batch edit approval requests must open the dedicated review screen.
+    if (user.isAdmin && (
+      module == 'record-edit-request' ||
+      module == 'test-batch-edit-request' ||
+      data['notification_type']?.toString().toLowerCase() == 'test_batch_edit_request' ||
+      nested['notification_type']?.toString().toLowerCase() == 'test_batch_edit_request'
+    )) {
+      return AppRoutes.testBatchEditRequests;
+    }
+
     // Admins (IG001/IG002 or backend role=admin) use admin destinations.
     // Keep this before the faculty branch because admin accounts also use the
     // existing staff notification-token and route infrastructure.
     if (user.isAdmin) {
       switch (module) {
         case 'test-batch-admin-test':
+        case 'test-batch-registration-status':
         case 'test-batch-admin-registration':
         case 'test-batch':
         case 'test-batch-student-test':
