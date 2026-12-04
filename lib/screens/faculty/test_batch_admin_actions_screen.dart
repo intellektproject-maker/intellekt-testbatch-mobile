@@ -794,9 +794,11 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     if (!_isFaculty) return;
     try {
       final response = await widget.api.get('/test-batch/record-edit-requests/approved', queryParameters: {'facultyId': widget.adminId});
-      final rows = response.data is List ? (response.data as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+      final approvedRaw = response.data is Map ? response.data['requests'] : response.data;
+      final rows = approvedRaw is List ? approvedRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
       final mineResponse = await widget.api.get('/test-batch/record-edit-requests/mine', queryParameters: {'facultyId': widget.adminId});
-      final mineRows = mineResponse.data is List ? (mineResponse.data as List).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
+      final mineRaw = mineResponse.data is Map ? mineResponse.data['requests'] : mineResponse.data;
+      final mineRows = mineRaw is List ? mineRaw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList() : <Map<String, dynamic>>[];
       if (!mounted) return;
       setState(() {
         _approvedAttendanceEdits
