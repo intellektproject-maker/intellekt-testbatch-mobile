@@ -41,6 +41,90 @@ if (!express.application.__facultyDeviceTokenRoutesInstalled) {
         }
       });
 
+      const ensureFacultyNotificationArchiveColumn = async () => {
+        await pool.query(
+          `ALTER TABLE faculty_notifications
+           ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE`
+        );
+      };
+
+      app.get('/faculty-notifications/:facultyId/archived', async (req, res) => {
+        const facultyId = String(req.params.facultyId || '').trim().toUpperCase();
+        if (!facultyId) return res.status(400).json({ error: 'facultyId is required' });
+        try {
+          await ensureFacultyNotificationArchiveColumn();
+          const result = await pool.query(
+            `SELECT * FROM faculty_notifications
+             WHERE UPPER(TRIM(faculty_id)) = $1 AND is_archived = TRUE
+             ORDER BY created_at DESC`,
+            [facultyId]
+          );
+          return res.json(result.rows);
+        } catch (error) {
+          console.error('GET archived faculty notifications error:', error);
+          return res.status(500).json({ error: 'Failed to load archived notifications' });
+        }
+      });
+
+      app.put('/faculty-notifications/read-all/:facultyId', async (req, res) => {
+        const facultyId = String(req.params.facultyId || '').trim().toUpperCase();
+        if (!facultyId) return res.status(400).json({ error: 'facultyId is required' });
+        try {
+          await ensureFacultyNotificationArchiveColumn();
+          const result = await pool.query(
+            `UPDATE faculty_notifications
+             SET is_read = TRUE
+             WHERE UPPER(TRIM(faculty_id)) = $1 AND is_archived = FALSE`,
+            [facultyId]
+          );
+          return res.json({ success: true, updated: result.rowCount || 0 });
+        } catch (error) {
+          console.error('PUT mark all faculty notifications read error:', error);
+          return res.status(500).json({ error: 'Failed to mark all notifications as read' });
+        }
+      });
+
+      app.put('/faculty-notifications/archive-all/:facultyId', async (req, res) => {
+        const facultyId = String(req.params.facultyId || '').trim().toUpperCase();
+        if (!facultyId) return res.status(400).json({ error: 'facultyId is required' });
+        try {
+          await ensureFacultyNotificationArchiveColumn();
+          const result = await pool.query(
+            `UPDATE faculty_notifications
+             SET is_archived = TRUE
+             WHERE UPPER(TRIM(faculty_id)) = $1 AND is_archived = FALSE`,
+            [facultyId]
+          );
+          return res.json({ success: true, archived: result.rowCount || 0 });
+        } catch (error) {
+          console.error('PUT archive all faculty notifications error:', error);
+          return res.status(500).json({ error: 'Failed to archive notifications' });
+        }
+      });
+
+      app.put('/faculty-notifications/restore/:facultyId/:notificationId', async (req, res) => {
+        const facultyId = String(req.params.facultyId || '').trim().toUpperCase();
+        const notificationId = Number(req.params.notificationId);
+        if (!facultyId || !Number.isInteger(notificationId) || notificationId <= 0) {
+          return res.status(400).json({ error: 'Valid facultyId and notificationId are required' });
+        }
+        try {
+          await ensureFacultyNotificationArchiveColumn();
+          const result = await pool.query(
+            `UPDATE faculty_notifications
+             SET is_archived = FALSE
+             WHERE id = $1 AND UPPER(TRIM(faculty_id)) = $2 AND is_archived = TRUE
+             RETURNING id`,
+            [notificationId, facultyId]
+          );
+          if (!result.rowCount) return res.status(404).json({ error: 'Archived notification not found' });
+          return res.json({ success: true });
+        } catch (error) {
+          console.error('PUT restore faculty notification error:', error);
+          return res.status(500).json({ error: 'Failed to restore notification' });
+        }
+      });
+
       app.put('/faculty-notifications/read/:facultyId/:notificationId', async (req, res) => {
         const facultyId = String(req.params.facultyId || '').toUpperCase().trim();
         const notificationId = Number(req.params.notificationId);
