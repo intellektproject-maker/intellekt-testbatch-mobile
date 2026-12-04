@@ -1280,15 +1280,20 @@ app.put('/student-notifications/read', async (req, res) => {
 	}
 });
 app.get('/faculty-notifications/:facultyId', async (req, res) => {
-	const { facultyId } = req.params;
+	const facultyId = String(req.params.facultyId || '').trim().toUpperCase();
 
 	try {
+		await pool.query(
+			`ALTER TABLE faculty_notifications
+			 ADD COLUMN IF NOT EXISTS is_archived BOOLEAN NOT NULL DEFAULT FALSE`
+		);
 		const result = await pool.query(
 			`
 				SELECT *
 				FROM faculty_notifications
-				WHERE faculty_id = $1
+				WHERE UPPER(TRIM(faculty_id)) = $1
 				AND is_read = FALSE
+				AND is_archived = FALSE
 				ORDER BY created_at DESC
 				`,
 			[ facultyId ]
