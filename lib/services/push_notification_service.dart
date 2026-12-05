@@ -791,10 +791,20 @@ class PushNotificationService {
       if (route == AppRoutes.facultyTasks && taskId != null && taskId.toString().isNotEmpty)
         'taskId': taskId.toString(),
     };
-    final destination = Uri(
-      path: route,
-      queryParameters: queryParameters.isEmpty ? null : queryParameters,
-    ).toString();
+    // Some notification destinations include their own query parameters
+    // (for example /test-batch/dashboard?open=marks). Parse the route first
+    // so '?' is kept as a query separator instead of being encoded as %3F.
+    final routeUri = Uri.parse(route);
+    final destinationQuery = <String, String>{
+      ...routeUri.queryParameters,
+      ...queryParameters,
+    };
+    final destination = routeUri
+        .replace(
+          queryParameters:
+              destinationQuery.isEmpty ? null : destinationQuery,
+        )
+        .toString();
 
     _pendingNotificationData = null;
     debugPrint('[PushTap] navigating to $destination');
