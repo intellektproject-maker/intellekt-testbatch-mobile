@@ -349,7 +349,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       const subject = normalizeSubject(test.subject_name);
       const registrationOpen = String(test.registration_open_date || '').trim();
       const registrationClose = String(test.registration_close_date || '').trim();
-      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationOpen) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationClose)) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(registrationOpen) || !/^\d{4}-\d{2}-\d{2}$/.test(registrationClose)) {
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Registration is not configured for this test. Please contact the academy.' });
       }
