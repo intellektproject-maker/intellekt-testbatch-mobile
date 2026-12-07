@@ -32,6 +32,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   String? _subject;
   String? _editingCode;
   DateTimeRange? _dateRange;
+  DateTimeRange? _registrationRange;
   List<Map<String, dynamic>> _postedTests = [];
   List<Map<String, String>> _classOptions = [];
   String? _classLoadError;
@@ -275,6 +276,24 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     return value.toString();
   }
 
+  Future<void> _pickRegistrationRange() async {
+    final now = DateTime.now();
+    final initial = _registrationRange ?? DateTimeRange(
+      start: DateTime(now.year, now.month, now.day),
+      end: DateTime(now.year, now.month, now.day).add(const Duration(days: 7)),
+    );
+    final picked = await showDateRangePicker(
+      context: context,
+      locale: const Locale('en', 'GB'),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDateRange: initial,
+      helpText: 'Registration opening and closing dates',
+      saveText: 'Set registration period',
+    );
+    if (picked != null && mounted) setState(() => _registrationRange = picked);
+  }
+
   Future<void> _pickDateRange() async {
     final now = DateTime.now();
     final initial = _dateRange ?? DateTimeRange(
@@ -303,6 +322,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       _portion.clear();
       _durationHours.clear();
       _dateRange = null;
+      _registrationRange = null;
       _message = null;
       _error = null;
     });
@@ -322,6 +342,11 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
       final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
       _dateRange = from != null && to != null ? DateTimeRange(start: from, end: to) : null;
+      final registrationFrom = DateTime.tryParse(test['registration_open_date']?.toString() ?? '');
+      final registrationTo = DateTime.tryParse(test['registration_close_date']?.toString() ?? '');
+      _registrationRange = registrationFrom != null && registrationTo != null
+          ? DateTimeRange(start: registrationFrom, end: registrationTo)
+          : null;
       _error = null;
       _message = null;
     });
@@ -332,6 +357,10 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (!_formKey.currentState!.validate()) return;
     if (_subject == 'Mathematics' && _dateRange == null) {
       setState(() => _error = 'Choose the Mathematics test date range.');
+      return;
+    }
+    if (_registrationRange == null) {
+      setState(() => _error = 'Choose the registration opening and closing dates.');
       return;
     }
     final marks = num.tryParse(_marks.text.trim());
@@ -364,6 +393,8 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       'durationHours': hours,
       'test_date_from': _subject == 'Mathematics' ? _date(_dateRange!.start) : null,
       'test_date_to': _subject == 'Mathematics' ? _date(_dateRange!.end) : null,
+      'registration_open_date': _date(_registrationRange!.start),
+      'registration_close_date': _date(_registrationRange!.end),
     };
 
     try {
@@ -634,6 +665,14 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                       return number == null || number <= 0 ? 'Enter duration in hours' : null;
                     },
                   ),
+                  OutlinedButton.icon(
+                    onPressed: _pickRegistrationRange,
+                    icon: const Icon(Icons.event_available_outlined),
+                    label: Text(_registrationRange == null
+                        ? 'Choose registration period (From - To)'
+                        : 'Registration: ${_dateLabel(_registrationRange!.start)} - ${_dateLabel(_registrationRange!.end)}'),
+                  ),
+                  const SizedBox(height: 10),
                   if (_subject == 'Mathematics') ...[
                     OutlinedButton.icon(
                       onPressed: _pickDateRange,
@@ -734,6 +773,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                   _detail('Portions', _display(test['portion'])),
                   if (subject == 'Mathematics')
                     _detail('Date range', '${_dateLabel(from)} - ${_dateLabel(to)}'),
+                  _detail('Registration period', '${_display(test['registration_open_date'])} - ${_display(test['registration_close_date'])}'),
                   _detail('Registrations', _display(test['registration_count'])),
                 ],
               ),
