@@ -456,9 +456,19 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
           border: const OutlineInputBorder(),
           filled: true,
           fillColor: AppColors.surface,
+          // Keep the standard dropdown arrow visible. Only show a spinner
+          // while class options are loading; do not replace the dropdown icon
+          // with a retry/refresh action.
           suffixIcon: _loadingClasses
-              ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
-              : IconButton(onPressed: _loadClasses, icon: const Icon(Icons.refresh)),
+              ? const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : null,
         ),
         items: classes.map((value) => DropdownMenuItem(value: value, child: Text(value))).toList(),
         onChanged: _loadingClasses || classes.isEmpty ? null : (value) {
