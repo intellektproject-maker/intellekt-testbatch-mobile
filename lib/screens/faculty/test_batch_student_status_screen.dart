@@ -1,4 +1,12 @@
+import 'dart:typed_data';
+
+import 'package:cross_file/cross_file.dart';
+import 'package:excel/excel.dart' as xls;
 import 'package:flutter/material.dart';
+import 'package:pdf/pdf.dart' as pdf;
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/constants/colors.dart';
 import '../../services/test_batch/test_batch_student_status_service.dart';
@@ -415,6 +423,132 @@ class _TestBatchStudentStatusScreenState extends State<TestBatchStudentStatusScr
     );
   }
 
+  String _exportStatus(Map<String, dynamic> student) {
+    final attendance = student['attendance_status']?.toString().trim().toLowerCase() ?? '';
+    if (attendance == 'present') return 'Present';
+    if (attendance == 'absent') return 'Absent';
+    if (_category == 'Registered') return 'Registered';
+    if (_category == 'Lapsed') return 'Lapsed';
+    if (_category == 'Completed') return 'Completed';
+    return 'Not recorded';
+  }
+
+  List<String> _exportRow(Map<String, dynamic> student) => [
+    _value(student, 'name'),
+    _value(student, 'roll_no'),
+    _value(student, 'class'),
+    _value(student, 'board'),
+    _value(student, 'test_code'),
+    _value(student, 'subject_name'),
+    _value(student, 'marks_obtained'),
+    _value(student, 'total_marks'),
+    _exportStatus(student),
+  ];
+
+  String get _exportFileBase {
+    final code = (_testCode ?? 'all-tests').replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    final category = (_category ?? 'student-status').toLowerCase().replaceAll(' ', '-');
+    return 'test-batch-$category-$code';
+  }
+
+  Future<void> _exportPdf() async {
+    try {
+      final document = pw.Document();
+      final rows = _students.map(_exportRow).toList();
+      document.addPage(
+        pw.MultiPage(
+          pageFormat: pdf.PdfPageFormat.a4.landscape,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => [
+            pw.Text('INTELLEKT ACADEMY',
+                style: pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
+            pw.SizedBox(height: 4),
+            pw.Text('Test Batch Student Report',
+                style: const pw.TextStyle(fontSize: 14)),
+            pw.SizedBox(height: 6),
+            pw.Text('Status: ${_category ?? 'All'}   |   Class: ${_className ?? 'All'}   |   Board: ${_board ?? 'All'}'),
+            pw.Text('Test Code: ${_testCode ?? 'All'}   |   Writing Date: ${_writingDate ?? 'All'}'),
+            pw.SizedBox(height: 14),
+            pw.Table.fromTextArray(
+              headers: const ['Student Name', 'Roll No', 'Class', 'Board', 'Test Code', 'Subject', 'Marks', 'Total', 'Status'],
+              data: rows,
+              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: pdf.PdfColors.white, fontSize: 8),
+              headerDecoration: const pw.BoxDecoration(color: pdf.PdfColor.fromInt(0xFF000351)),
+              cellStyle: const pw.TextStyle(fontSize: 7),
+              cellAlignment: pw.Alignment.centerLeft,
+              cellPadding: const pw.EdgeInsets.all(5),
+              border: pw.TableBorder.all(color: pdf.PdfColors.grey400, width: 0.5),
+            ),
+            pw.SizedBox(height: 10),
+            pw.Text('Total students: ${_students.length}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          ],
+        ),
+      );
+      await Printing.sharePdf(bytes: await document.save(), filename: '$_exportFileBase.pdf');
+    } catch (error) {
+      if (mounted) _showExportError(error);
+    }
+  }
+
+  Future<void> _exportExcel() async {
+    try {
+      final workbook = xls.Excel.createExcel();
+      final sheet = workbook['Student Report'];
+      final headers = ['Student Name', 'Roll No', 'Class', 'Board', 'Test Code', 'Subject', 'Marks Obtained', 'Total Marks', 'Attendance / Registration Status'];
+      sheet.appendRow(headers.map((value) => xls.TextCellValue(value)).toList());
+      for (final student in _students) {
+        sheet.appendRow(_exportRow(student).map((value) => xls.TextCellValue(value)).toList());
+      }
+      final bytes = workbook.encode();
+      if (bytes == null) throw Exception('Could not create the Excel report.');
+      await SharePlus.instance.share(ShareParams(
+        files: [
+          XFile.fromData(
+            Uint8List.fromList(bytes),
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            name: '$_exportFileBase.xlsx',
+          ),
+        ],
+        subject: 'INTELLEKT Test Batch Student Report',
+        text: 'Filtered Test Batch student report',
+      ));
+    } catch (error) {
+      if (mounted) _showExportError(error);
+    }
+  }
+
+  void _showExportError(Object error) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Export failed: $error')),
+    );
+  }
+
+  Widget _exportMenu() {
+    return PopupMenuButton<String>(
+      tooltip: 'Export student report',
+      onSelected: (value) {
+        if (value == 'pdf') _exportPdf();
+        if (value == 'excel') _exportExcel();
+      },
+      itemBuilder: (context) => const [
+        PopupMenuItem(value: 'pdf', child: ListTile(leading: Icon(Icons.picture_as_pdf_outlined), title: Text('Export PDF'), contentPadding: EdgeInsets.zero)),
+        PopupMenuItem(value: 'excel', child: ListTile(leading: Icon(Icons.table_view_outlined), title: Text('Export Excel'), contentPadding: EdgeInsets.zero)),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppColors.primary,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(Icons.file_download_outlined, color: Colors.white, size: 18),
+          SizedBox(width: 6),
+          Text('Export', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    );
+  }
+
   Widget _results() {
     if (_studentsLoading) {
       return const Padding(padding: EdgeInsets.all(30),
@@ -438,8 +572,15 @@ class _TestBatchStudentStatusScreenState extends State<TestBatchStudentStatusScr
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 10),
-      Text('Students (' + _students.length.toString() + ')',
-        style: const TextStyle(color: AppColors.primary, fontSize: 20, fontWeight: FontWeight.w800)),
+      Row(
+        children: [
+          Expanded(
+            child: Text('Students (' + _students.length.toString() + ')',
+              style: const TextStyle(color: AppColors.primary, fontSize: 20, fontWeight: FontWeight.w800)),
+          ),
+          _exportMenu(),
+        ],
+      ),
       const SizedBox(height: 10),
       ..._students.map(_studentCard),
     ]);
