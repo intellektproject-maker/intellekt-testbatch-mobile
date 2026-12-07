@@ -851,9 +851,11 @@ class _TestBatchRegistrationScreenState
       details.add(
         'Applied on: ${_formatDate(test['registered_at'])}',
       );
-      final registrationLastDate = _dateOnly(test['test_date_to']);
+      final registrationLastDate = _dateOnly(
+        isNewRule ? test['registration_close_date'] : test['application_close_date'],
+      );
       details.add(
-        'Last date for registration: ${registrationLastDate == null ? 'Not set by admin' : _formatDate(test['test_date_to'])}',
+        'Last date for registration: ${registrationLastDate == null ? 'Not set by admin' : _formatDate(isNewRule ? test['registration_close_date'] : test['application_close_date'])}',
       );
       final slotStart = test['registered_slot_start']?.toString();
       final slotEnd = test['registered_slot_end']?.toString();
