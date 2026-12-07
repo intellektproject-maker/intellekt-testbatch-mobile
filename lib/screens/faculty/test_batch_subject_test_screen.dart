@@ -540,7 +540,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     try {
       final response = await widget.api.get(
         '/test-batch/subject-tests',
-        queryParameters: {'adminId': widget.adminId},
       );
       final raw = response.data is Map ? response.data['tests'] : response.data;
       final tests = raw is List
