@@ -371,15 +371,11 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Registration is not configured for this test. Please contact the academy.' });
       }
-      const effectiveRegistrationClose = subject === 'Mathematics'
-        ? [registrationClose, String(test.test_date_from || '').trim()].filter(Boolean)
-            .map((value) => value === String(test.test_date_from || '').trim()
-              ? (() => { const d = new Date(`${value}T00:00:00.000Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })()
-              : value).sort()[0]
-        : registrationClose;
       const registrationWindow = await client.query(
-        `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date AS is_open`,
-        [registrationOpen, effectiveRegistrationClose]
+        `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND
+          CASE WHEN $3::date IS NOT NULL THEN LEAST($2::date, $3::date - 1)
+               ELSE $2::date END AS is_open`,
+        [registrationOpen, registrationClose, subject === 'Mathematics' ? test.test_date_from : null]
       );
       if (!registrationWindow.rows[0]?.is_open) {
         await client.query('ROLLBACK');
