@@ -32,6 +32,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   String? _subject;
   String? _editingCode;
   DateTimeRange? _dateRange;
+  DateTimeRange? _registrationRange;
   List<Map<String, dynamic>> _postedTests = [];
   List<Map<String, String>> _classOptions = [];
   String? _classLoadError;
@@ -252,7 +253,10 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   void _setSubject(String? selected) {
     if (selected == null) return;
     setState(() {
-      if (_subject != selected) _dateRange = null;
+      if (_subject != selected) {
+        _dateRange = null;
+        _registrationRange = null;
+      }
       _subject = selected;
       _error = null;
       _message = null;
@@ -293,6 +297,24 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (picked != null && mounted) setState(() => _dateRange = picked);
   }
 
+  Future<void> _pickRegistrationRange() async {
+    final now = DateTime.now();
+    final initial = _registrationRange ?? DateTimeRange(
+      start: DateTime(now.year, now.month, now.day),
+      end: DateTime(now.year, now.month, now.day).add(const Duration(days: 7)),
+    );
+    final picked = await showDateRangePicker(
+      context: context,
+      locale: const Locale('en', 'GB'),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDateRange: initial,
+      helpText: 'Registration opening and closing dates',
+      saveText: 'Set registration period',
+    );
+    if (picked != null && mounted) setState(() => _registrationRange = picked);
+  }
+
   void _startNewTest() {
     setState(() {
       _editingCode = null;
@@ -303,6 +325,7 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       _portion.clear();
       _durationHours.clear();
       _dateRange = null;
+      _registrationRange = null;
       _message = null;
       _error = null;
     });
@@ -322,6 +345,11 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
       final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
       _dateRange = from != null && to != null ? DateTimeRange(start: from, end: to) : null;
+      final registrationFrom = DateTime.tryParse(test['registration_open_date']?.toString() ?? '');
+      final registrationTo = DateTime.tryParse(test['registration_close_date']?.toString() ?? '');
+      _registrationRange = subject == 'Physics' && registrationFrom != null && registrationTo != null
+          ? DateTimeRange(start: registrationFrom, end: registrationTo)
+          : null;
       _error = null;
       _message = null;
     });
@@ -332,6 +360,10 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (!_formKey.currentState!.validate()) return;
     if (_subject == 'Mathematics' && _dateRange == null) {
       setState(() => _error = 'Choose the Mathematics test date range.');
+      return;
+    }
+    if (_subject == 'Physics' && _registrationRange == null) {
+      setState(() => _error = 'Choose the Physics registration period.');
       return;
     }
     final marks = num.tryParse(_marks.text.trim());
