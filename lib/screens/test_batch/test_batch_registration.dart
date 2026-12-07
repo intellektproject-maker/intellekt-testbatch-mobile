@@ -116,6 +116,15 @@ class _TestBatchRegistrationScreenState
       test['is_lapsed'] == true ||
       test['attendance_status']?.toString().trim().toLowerCase() == 'absent';
 
+  bool _isWithinRegistrationWindow(Map<String, dynamic> test) {
+    final open = _dateOnly(test['registration_open_date']);
+    final close = _dateOnly(test['registration_close_date']);
+    if (open == null || close == null || close.isBefore(open)) return false;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    return !today.isBefore(open) && !today.isAfter(close);
+  }
+
   String _categoryForTest(Map<String, dynamic> test) {
     if (_isLapsed(test)) return 'Lapsed';
     if (_isCompleted(test)) return 'Completed';
@@ -339,6 +348,15 @@ class _TestBatchRegistrationScreenState
   }
 
   Future<void> _startSubjectRegistration(Map<String, dynamic> test) async {
+    if (!_isWithinRegistrationWindow(test)) {
+      _showMessage(
+        'Registration is closed. Registration period: '
+        '${_formatDate(test['registration_open_date'])} - '
+        '${_formatDate(test['registration_close_date'])}.',
+        isError: true,
+      );
+      return;
+    }
     final subject = (test['subject_name'] ?? '').toString().trim();
     final isMath = subject.toLowerCase().contains('math');
     final now = DateTime.now();
@@ -819,9 +837,9 @@ class _TestBatchRegistrationScreenState
       if (portion.isNotEmpty) 'Portion: $portion',
       if (chapter.isNotEmpty) 'Chapter: $chapter',
       if (isNewRule && subject.toLowerCase().contains('math'))
-        'Test date range: ${_formatDate(test['test_date_from'])} - ${_formatDate(test['test_date_to'])}'
-      else if (isNewRule)
-        'Registration: Available anytime',
+        'Test date range: ${_formatDate(test['test_date_from'])} - ${_formatDate(test['test_date_to'])}',
+      if (isNewRule)
+        'Registration period: ${_formatDate(test['registration_open_date'])} - ${_formatDate(test['registration_close_date'])}',
       if (!isNewRule)
         'Registration: ${_formatDate(test['application_open_date'])} - ${_formatDate(test['application_close_date'])}',
     ];
@@ -915,7 +933,8 @@ class _TestBatchRegistrationScreenState
                       ),
                     ),
                   ),
-                  if (!registered && !_isCompleted(test)) ...[
+                  if (!registered && !_isCompleted(test) &&
+                      (!isNewRule || _isWithinRegistrationWindow(test))) ...[
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
@@ -945,6 +964,14 @@ class _TestBatchRegistrationScreenState
                       ),
                     ),
                   ],
+                  if (!registered && isNewRule && !_isWithinRegistrationWindow(test))
+                    const Padding(
+                      padding: EdgeInsets.only(top: 8),
+                      child: Text(
+                        'Registration is currently closed.',
+                        style: TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                 ],
               ),
             ),
