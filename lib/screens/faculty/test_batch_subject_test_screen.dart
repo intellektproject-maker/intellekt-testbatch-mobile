@@ -740,7 +740,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     try {
       await widget.api.delete(
         '/test-batch/subject-tests/${Uri.encodeComponent(code)}',
-        queryParameters: {'adminId': widget.adminId},
       );
       if (!mounted) return;
       setState(() {
