@@ -202,6 +202,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                t.total_marks, t.class AS class, t.board, t.portion,
                COALESCE(t.duration_hours, t.duration_minutes / 60.0) AS duration_hours,
                t.test_date_from, t.test_date_to,
+               t.registration_open_date, t.registration_close_date,
                'Scheduled' AS status, t.created_at, t.updated_at,
                0::INTEGER AS registration_count
         FROM ${TABLE} t
