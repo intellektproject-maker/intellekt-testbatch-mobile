@@ -214,6 +214,8 @@ class TestBatchStudentStatusService {
         merged['slot_start'] = registration['registered_slot_start'];
         merged['slot_end'] = registration['registered_slot_end'];
         merged['attendance_status'] = registration['attendance_status'];
+        merged['marks_obtained'] = registration['marks_obtained'];
+        merged['total_marks'] = registration['total_marks'] ?? test['total_marks'];
         results.add(merged);
       }
 
@@ -453,6 +455,8 @@ class TestBatchStudentStatusService {
             merged['slot_start'] = registration['registered_slot_start'];
             merged['slot_end'] = registration['registered_slot_end'];
             merged['attendance_status'] = attendanceStatus;
+            merged['marks_obtained'] = registration['marks_obtained'];
+            merged['total_marks'] = test['total_marks'];
             results.add(merged);
           }
         }
@@ -569,6 +573,8 @@ class TestBatchStudentStatusService {
         merged['slot_start'] = registration?['registered_slot_start'];
         merged['slot_end'] = registration?['registered_slot_end'];
         merged['attendance_status'] = attendanceRow?['status'];
+        merged['marks_obtained'] = registration?['marks_obtained'];
+        merged['total_marks'] = selectedTest['total_marks'];
         results.add(merged);
       }
 
