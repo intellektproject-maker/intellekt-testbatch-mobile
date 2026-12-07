@@ -673,16 +673,53 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
   });
 
   app.delete('/test-batch/subject-tests/:testCode', async (req, res) => {
+    const testCode = String(req.params.testCode || '').trim().toUpperCase();
+    if (!testCode) return res.status(400).json({ error: 'Test code is required.' });
+    const client = await pool.connect();
     try {
-      const result = await pool.query(
-        `DELETE FROM ${TABLE} WHERE UPPER(TRIM(test_code))=UPPER(TRIM($1)) AND subject_based_flow=TRUE RETURNING test_code`,
-        [String(req.params.testCode || '').trim()]
+      await client.query('BEGIN');
+      const existing = await client.query(
+        `SELECT test_code FROM ${TABLE}
+         WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE
+         FOR UPDATE`,
+        [testCode]
       );
-      if (!result.rows.length) return res.status(404).json({ error: 'Posted test not found.' });
-      res.json({ message: 'Test deleted successfully.' });
+      if (!existing.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Posted test not found.' });
+      }
+
+      // Remove all records belonging only to this isolated Test Batch subject test.
+      const marks = await client.query(
+        'DELETE FROM public.marks WHERE UPPER(TRIM(test_code)) = $1', [testCode]
+      );
+      const attendance = await client.query(
+        'DELETE FROM public.test_batch_subject_test_attendance WHERE UPPER(TRIM(test_code)) = $1', [testCode]
+      );
+      const editRequests = await client.query(
+        'DELETE FROM public.test_batch_record_edit_requests WHERE UPPER(TRIM(test_code)) = $1', [testCode]
+      );
+      // Registrations are removed by the test_code foreign key ON DELETE CASCADE.
+      await client.query(
+        `DELETE FROM ${TABLE}
+         WHERE UPPER(TRIM(test_code)) = $1 AND subject_based_flow = TRUE`,
+        [testCode]
+      );
+      await client.query('COMMIT');
+      res.json({
+        message: 'Test and its related records deleted successfully.',
+        deleted: {
+          marks: marks.rowCount || 0,
+          attendance: attendance.rowCount || 0,
+          edit_requests: editRequests.rowCount || 0
+        }
+      });
     } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
       console.error('DELETE /test-batch/subject-tests error:', error);
-      res.status(500).json({ error: 'Unable to delete test.' });
+      res.status(500).json({ error: 'Unable to delete test and its related records.' });
+    } finally {
+      client.release();
     }
   });
 
