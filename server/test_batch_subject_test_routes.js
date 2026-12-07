@@ -27,6 +27,8 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       duration_minutes INTEGER NOT NULL CHECK (duration_minutes > 0),
       test_date_from DATE,
       test_date_to DATE,
+      registration_open_date DATE,
+      registration_close_date DATE,
       duration_hours NUMERIC(5,2),
       subject_based_flow BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -45,6 +47,8 @@ async function ensureTestBatchSubjectTestsTable(pool) {
       ADD COLUMN IF NOT EXISTS duration_minutes INTEGER NOT NULL DEFAULT 60,
       ADD COLUMN IF NOT EXISTS test_date_from DATE,
       ADD COLUMN IF NOT EXISTS test_date_to DATE,
+      ADD COLUMN IF NOT EXISTS registration_open_date DATE,
+      ADD COLUMN IF NOT EXISTS registration_close_date DATE,
       ADD COLUMN IF NOT EXISTS duration_hours NUMERIC(5,2),
       ADD COLUMN IF NOT EXISTS subject_based_flow BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -243,6 +247,9 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                 TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date,
                 TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
+                TO_CHAR(t.registration_open_date, 'YYYY-MM-DD') AS registration_open_date,
+                TO_CHAR(t.registration_close_date, 'YYYY-MM-DD') AS registration_close_date,
+                (CURRENT_DATE BETWEEN t.registration_open_date AND t.registration_close_date) AS registration_open,
                 (r.id IS NOT NULL) AS is_registered,
                 TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_test_date,
                 TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
@@ -321,6 +328,8 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         `SELECT t.test_code, t.class, t.board, t.subject_id,
                 TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
+                TO_CHAR(t.registration_open_date, 'YYYY-MM-DD') AS registration_open_date,
+                TO_CHAR(t.registration_close_date, 'YYYY-MM-DD') AS registration_close_date,
                 CASE WHEN t.subject_id = 1 THEN 'Mathematics'
                      WHEN t.subject_id = 2 THEN 'Physics'
                      ELSE 'Subject ' || t.subject_id::TEXT END AS subject_name
@@ -338,6 +347,20 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       }
       const test = testResult.rows[0];
       const subject = normalizeSubject(test.subject_name);
+      const registrationOpen = String(test.registration_open_date || '').trim();
+      const registrationClose = String(test.registration_close_date || '').trim();
+      if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationOpen) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationClose)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Registration is not configured for this test. Please contact the academy.' });
+      }
+      const registrationWindow = await client.query(
+        'SELECT CURRENT_DATE BETWEEN $1::date AND $2::date AS is_open',
+        [registrationOpen, registrationClose]
+      );
+      if (!registrationWindow.rows[0]?.is_open) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({ error: 'Registration is closed. Registration period: ' + registrationOpen + ' to ' + registrationClose + '.' });
+      }
       if (subject === 'Mathematics') {
         const from = String(test.test_date_from || '').trim();
         const to = String(test.test_date_to || '').trim();
@@ -454,6 +477,8 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
+    const registrationOpen = body.registration_open_date ? String(body.registration_open_date).trim() : null;
+    const registrationClose = body.registration_close_date ? String(body.registration_close_date).trim() : null;
     const createdBy = String(body.adminId || body.created_by || '').trim() || null;
 
     const missing = [];
@@ -478,6 +503,9 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     } else if (from || to) {
       return res.status(400).json({ error: 'Physics does not use a test date range.' });
     }
+    if (!registrationOpen || !registrationClose || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(registrationOpen) || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(registrationClose) || registrationClose < registrationOpen) {
+      return res.status(400).json({ error: 'A valid registration opening and closing date range is required.' });
+    }
 
     const client = await pool.connect();
     try {
@@ -498,15 +526,16 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         INSERT INTO ${TABLE}
           (test_code, subject_id, test_date, total_marks, portion, chapter,
            created_by, class, board, duration_minutes,
-           test_date_from, test_date_to, duration_hours, subject_based_flow)
+           test_date_from, test_date_to, registration_open_date, registration_close_date,
+           duration_hours, subject_based_flow)
         VALUES
           ($1, $2, COALESCE($3::date, CURRENT_DATE), $4, $5, '',
-           $6, $7, $8, $9, $3, $10, $11, TRUE)
+           $6, $7, $8, $9, $3, $10, $11, $12, $13, TRUE)
         RETURNING test_code, subject_id, total_marks, class AS class,
                   board, portion, duration_hours, test_date_from, test_date_to,
-                  created_at, updated_at
+                  registration_open_date, registration_close_date, created_at, updated_at
       `, [testCode, subjectId, from, marks, portion, createdBy, className, board,
-          Math.round(hours * 60), to, hours]);
+          Math.round(hours * 60), to, registrationOpen, registrationClose, hours]);
       await client.query('COMMIT');
 
       // Notify Test Batch students matching the posted test's class and board.
@@ -568,6 +597,8 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
+    const registrationOpen = body.registration_open_date ? String(body.registration_open_date).trim() : null;
+    const registrationClose = body.registration_close_date ? String(body.registration_close_date).trim() : null;
     const missing = [];
     if (!testCode) missing.push('test code');
     if (!['Mathematics', 'Physics'].includes(subject)) missing.push('subject');
@@ -603,13 +634,15 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         UPDATE ${TABLE}
         SET test_code=$1, subject_id=$2, test_date=COALESCE($3::date, CURRENT_DATE),
             total_marks=$4, portion=$5, class=$6, board=$7, duration_minutes=$8,
-            test_date_from=$3, test_date_to=$9, duration_hours=$10,
+            test_date_from=$3, test_date_to=$9, registration_open_date=$10,
+            registration_close_date=$11, duration_hours=$12,
             updated_at=CURRENT_TIMESTAMP
-        WHERE UPPER(TRIM(test_code))=UPPER(TRIM($11)) AND subject_based_flow=TRUE
+        WHERE UPPER(TRIM(test_code))=UPPER(TRIM($13)) AND subject_based_flow=TRUE
         RETURNING test_code, total_marks, class AS class, board, portion,
-                  duration_hours, test_date_from, test_date_to, created_at, updated_at
+                  duration_hours, test_date_from, test_date_to,
+                  registration_open_date, registration_close_date, created_at, updated_at
       `, [testCode, subjectResult.rows[0].subject_id, from, marks, portion, className,
-          board, Math.round(hours * 60), to, hours, oldCode]);
+          board, Math.round(hours * 60), to, registrationOpen, registrationClose, hours, oldCode]);
       if (!result.rows.length) return res.status(404).json({ error: 'Posted test not found.' });
       res.json({ message: 'Test updated successfully.', test: { ...result.rows[0], subject_name: subject, status: 'Scheduled', registration_count: 0 } });
     } catch (error) {
@@ -951,6 +984,8 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         SELECT t.test_code, t.subject_id,
           CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name,
           t.total_marks, t.class, t.board,
+          TO_CHAR(t.registration_open_date, 'YYYY-MM-DD') AS registration_open_date,
+          TO_CHAR(t.registration_close_date, 'YYYY-MM-DD') AS registration_close_date,
           TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date,
           TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
           TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, t.created_at
@@ -972,6 +1007,8 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
           TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_writing_date,
           TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
           a.status AS attendance_status,
+          m.marks_obtained,
+          t.total_marks,
           NULL::TEXT AS registered_slot_start, NULL::TEXT AS registered_slot_end
         FROM ${REG_TABLE} r
         JOIN ${TABLE} t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
@@ -979,6 +1016,9 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
           ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(r.roll_no))
           AND a.attendance_date = r.test_date
           AND UPPER(TRIM(a.test_code)) = UPPER(TRIM(r.test_code))
+        LEFT JOIN public.marks m
+          ON UPPER(TRIM(m.roll_no)) = UPPER(TRIM(r.roll_no))
+          AND UPPER(TRIM(m.test_code)) = UPPER(TRIM(r.test_code))
         WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
       `);
       return res.json({ tests: tests.rows, series: [], students: students.rows, registrations: registrations.rows });
