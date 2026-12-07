@@ -118,26 +118,70 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                         ),
                       ),
                       const SizedBox(height: 16),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _AcademicSummaryLauncher(
-                              title: 'Attendance',
-                              value: '${provider.attendancePercentage.toStringAsFixed(1)}%',
-                              icon: Icons.assignment_turned_in_outlined,
-                              route: AppRoutes.testBatchAttendance,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _AcademicSummaryLauncher(
-                              title: 'Marks',
-                              value: '${provider.marks.length}',
-                              icon: Icons.menu_book_outlined,
-                              route: AppRoutes.testBatchMarks,
-                            ),
-                          ),
-                        ],
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          double subjectPercentage(String subject) {
+                            final subjectMarks = provider.marks.where((mark) {
+                              final name = mark['subject_name']
+                                      ?.toString()
+                                      .toLowerCase() ??
+                                  '';
+                              return name.contains(subject);
+                            });
+                            double number(dynamic value) =>
+                                double.tryParse(value?.toString() ?? '') ?? 0;
+                            final obtained = subjectMarks.fold<double>(
+                              0,
+                              (sum, mark) =>
+                                  sum + number(mark['marks_obtained']),
+                            );
+                            final maximum = subjectMarks.fold<double>(
+                              0,
+                              (sum, mark) => sum + number(mark['total_marks']),
+                            );
+                            return maximum > 0 ? obtained / maximum * 100 : 0;
+                          }
+
+                          final tileWidth = (constraints.maxWidth - 12) / 2;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              SizedBox(
+                                width: tileWidth,
+                                child: _AcademicSummaryLauncher(
+                                  title: 'Attendance',
+                                  value:
+                                      '${provider.attendancePercentage.toStringAsFixed(1)}%',
+                                  icon: Icons.assignment_turned_in_outlined,
+                                  route: AppRoutes.testBatchAttendance,
+                                ),
+                              ),
+                              if (provider.isMathematicsRegistered)
+                                SizedBox(
+                                  width: tileWidth,
+                                  child: _AcademicSummaryLauncher(
+                                    title: 'Mathematics',
+                                    value:
+                                        '${subjectPercentage('math').toStringAsFixed(1)}%',
+                                    icon: Icons.calculate_outlined,
+                                    route: AppRoutes.testBatchMarks,
+                                  ),
+                                ),
+                              if (provider.isPhysicsRegistered)
+                                SizedBox(
+                                  width: tileWidth,
+                                  child: _AcademicSummaryLauncher(
+                                    title: 'Physics',
+                                    value:
+                                        '${subjectPercentage('physics').toStringAsFixed(1)}%',
+                                    icon: Icons.science_outlined,
+                                    route: AppRoutes.testBatchMarks,
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),
