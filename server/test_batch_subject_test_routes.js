@@ -207,7 +207,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                (SELECT COUNT(DISTINCT UPPER(TRIM(r_count.roll_no)))::INTEGER
                 FROM ${REG_TABLE} r_count
                 WHERE UPPER(TRIM(r_count.test_code)) = UPPER(TRIM(t.test_code))
-                  AND r_count.created_at::date BETWEEN t.registration_open_date AND t.registration_close_date) AS registration_count
+                  AND (r_count.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND t.registration_close_date) AS registration_count
         FROM ${TABLE} t
         WHERE t.subject_based_flow = TRUE
         ORDER BY t.created_at DESC, t.test_code ASC
@@ -269,7 +269,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
          LEFT JOIN ${REG_TABLE} r
            ON UPPER(TRIM(r.roll_no)) = $1
           AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
-          AND r.created_at::date BETWEEN t.registration_open_date AND t.registration_close_date
+          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND t.registration_close_date
          WHERE t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
            AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
@@ -359,7 +359,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         return res.status(409).json({ error: 'Registration is not configured for this test. Please contact the academy.' });
       }
       const registrationWindow = await client.query(
-        'SELECT CURRENT_DATE BETWEEN $1::date AND $2::date AS is_open',
+        'SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date AS is_open',
         [registrationOpen, registrationClose]
       );
       if (!registrationWindow.rows[0]?.is_open) {
@@ -1025,7 +1025,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
           ON UPPER(TRIM(m.roll_no)) = UPPER(TRIM(r.roll_no))
           AND UPPER(TRIM(m.test_code)) = UPPER(TRIM(r.test_code))
         WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
-          AND r.created_at::date BETWEEN t.registration_open_date AND t.registration_close_date
+          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND t.registration_close_date
       `);
       return res.json({ tests: tests.rows, series: [], students: students.rows, registrations: registrations.rows });
     } catch (error) {
