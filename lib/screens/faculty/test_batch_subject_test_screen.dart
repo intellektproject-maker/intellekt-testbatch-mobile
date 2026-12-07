@@ -712,6 +712,56 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     );
   }
 
+  Future<void> _deleteTest(Map<String, dynamic> test) async {
+    final code = _display(test['test_code']);
+    if (code.isEmpty || code == '-') return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete posted test?'),
+        content: Text(
+          'Delete test $code permanently? Its registrations, marks, attendance, and related edit requests will also be deleted. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await widget.api.delete(
+        '/test-batch/subject-tests/${Uri.encodeComponent(code)}',
+        queryParameters: {'adminId': widget.adminId},
+      );
+      if (!mounted) return;
+      setState(() {
+        _postedTests.removeWhere(
+          (item) => _display(item['test_code']).toUpperCase() == code.toUpperCase(),
+        );
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Test $code and its related records were deleted.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to delete test: ${error.toString().replaceFirst('Exception: ', '')}'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+    }
+  }
+
   Widget _postedTestsTab() {
     if (_loadingTests) return const Center(child: CircularProgressIndicator());
     final filteredTests = _filteredPostedTests;
@@ -762,6 +812,11 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                         onPressed: () => _editTest(test),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         label: const Text('Edit'),
+                      ),
+                      IconButton(
+                        tooltip: 'Delete test',
+                        onPressed: () => _deleteTest(test),
+                        icon: Icon(Icons.delete_outline, color: Colors.red.shade700),
                       ),
                     ],
                   ),
