@@ -252,9 +252,19 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                 TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
                 TO_CHAR(t.registration_open_date, 'YYYY-MM-DD') AS registration_open_date,
-                TO_CHAR(t.registration_close_date, 'YYYY-MM-DD') AS registration_close_date,
-                (CURRENT_DATE BETWEEN t.registration_open_date AND t.registration_close_date) AS registration_open,
+                TO_CHAR(
+                  CASE WHEN t.subject_id = 1 AND t.test_date_from IS NOT NULL
+                    THEN LEAST(t.registration_close_date, t.test_date_from - 1)
+                    ELSE t.registration_close_date END,
+                  'YYYY-MM-DD'
+                ) AS registration_close_date,
+                ((NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND
+                  CASE WHEN t.subject_id = 1 AND t.test_date_from IS NOT NULL
+                    THEN LEAST(t.registration_close_date, t.test_date_from - 1)
+                    ELSE t.registration_close_date END) AS registration_open,
                 (r.id IS NOT NULL) AS is_registered,
+                (r.id IS NULL AND t.subject_id = 1 AND t.test_date_from IS NOT NULL
+                  AND (NOW() AT TIME ZONE 'Asia/Kolkata')::date >= t.test_date_from) AS is_lapsed,
                 TO_CHAR(r.test_date, 'YYYY-MM-DD') AS registered_test_date,
                 TO_CHAR(r.created_at, 'YYYY-MM-DD') AS registered_at,
                 TO_CHAR(r.slot_start, 'HH24:MI') AS registered_slot_start,
@@ -269,7 +279,10 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
          LEFT JOIN ${REG_TABLE} r
            ON UPPER(TRIM(r.roll_no)) = $1
           AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
-          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND t.registration_close_date
+          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND
+              CASE WHEN t.subject_id = 1 AND t.test_date_from IS NOT NULL
+                THEN LEAST(t.registration_close_date, t.test_date_from - 1)
+                ELSE t.registration_close_date END
          WHERE t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
            AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
@@ -358,9 +371,15 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Registration is not configured for this test. Please contact the academy.' });
       }
+      const effectiveRegistrationClose = subject === 'Mathematics'
+        ? [registrationClose, String(test.test_date_from || '').trim()].filter(Boolean)
+            .map((value) => value === String(test.test_date_from || '').trim()
+              ? (() => { const d = new Date(`${value}T00:00:00.000Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10); })()
+              : value).sort()[0]
+        : registrationClose;
       const registrationWindow = await client.query(
-        'SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date AS is_open',
-        [registrationOpen, registrationClose]
+        `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date AS is_open`,
+        [registrationOpen, effectiveRegistrationClose]
       );
       if (!registrationWindow.rows[0]?.is_open) {
         await client.query('ROLLBACK');
