@@ -32,7 +32,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
   String? _subject;
   String? _editingCode;
   DateTimeRange? _dateRange;
-  DateTime? _registrationCloseDate;
   List<Map<String, dynamic>> _postedTests = [];
   List<Map<String, String>> _classOptions = [];
   String? _classLoadError;
@@ -255,7 +254,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     setState(() {
       if (_subject != selected) {
         _dateRange = null;
-        _registrationCloseDate = null;
       }
       _subject = selected;
       _error = null;
@@ -297,22 +295,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (picked != null && mounted) setState(() => _dateRange = picked);
   }
 
-  Future<void> _pickRegistrationCloseDate() async {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final initial = _registrationCloseDate ?? today.add(const Duration(days: 7));
-    final picked = await showDatePicker(
-      context: context,
-      locale: const Locale('en', 'GB'),
-      initialDate: initial.isBefore(today) ? today : initial,
-      firstDate: today,
-      lastDate: DateTime(2100),
-      helpText: 'Registration closing date',
-      confirmText: 'Set closing date',
-    );
-    if (picked != null && mounted) setState(() => _registrationCloseDate = picked);
-  }
-
   void _startNewTest() {
     setState(() {
       _editingCode = null;
@@ -323,7 +305,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       _portion.clear();
       _durationHours.clear();
       _dateRange = null;
-      _registrationCloseDate = null;
       _message = null;
       _error = null;
     });
@@ -343,7 +324,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       final from = DateTime.tryParse(test['test_date_from']?.toString() ?? '');
       final to = DateTime.tryParse(test['test_date_to']?.toString() ?? '');
       _dateRange = from != null && to != null ? DateTimeRange(start: from, end: to) : null;
-      _registrationCloseDate = DateTime.tryParse(test['registration_close_date']?.toString() ?? '');
       _error = null;
       _message = null;
     });
@@ -354,10 +334,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
     if (!_formKey.currentState!.validate()) return;
     if (_subject == 'Mathematics' && _dateRange == null) {
       setState(() => _error = 'Choose the Mathematics test date range.');
-      return;
-    }
-    if (_registrationCloseDate == null) {
-      setState(() => _error = 'Choose the registration closing date.');
       return;
     }
     final marks = num.tryParse(_marks.text.trim());
@@ -390,9 +366,12 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
       'durationHours': hours,
       'test_date_from': _subject == 'Mathematics' ? _date(_dateRange!.start) : null,
       'test_date_to': _subject == 'Mathematics' ? _date(_dateRange!.end) : null,
-      // Registration is available immediately; only its closing date is configured.
+      // Maths closes at 11:59 PM the day before the range starts.
+      // Physics closes at 11:59 PM the day before the student's chosen test date.
       'registration_open_date': null,
-      'registration_close_date': _date(_registrationCloseDate!),
+      'registration_close_date': _subject == 'Mathematics'
+          ? _date(_dateRange!.start.subtract(const Duration(days: 1)))
+          : null,
     };
 
     try {
@@ -663,14 +642,6 @@ class _TestBatchSubjectTestScreenState extends State<TestBatchSubjectTestScreen>
                       return number == null || number <= 0 ? 'Enter duration in hours' : null;
                     },
                   ),
-                  OutlinedButton.icon(
-                    onPressed: _pickRegistrationCloseDate,
-                    icon: const Icon(Icons.event_available_outlined),
-                    label: Text(_registrationCloseDate == null
-                        ? 'Choose registration closing date'
-                        : 'Registration closes: ${_dateLabel(_registrationCloseDate)}'),
-                  ),
-                  const SizedBox(height: 10),
                   if (_subject == 'Mathematics') ...[
                     OutlinedButton.icon(
                       onPressed: _pickDateRange,
