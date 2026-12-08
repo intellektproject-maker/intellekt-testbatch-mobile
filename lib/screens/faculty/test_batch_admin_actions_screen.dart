@@ -579,52 +579,84 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     (student) => student.marks.text.trim().isEmpty,
   ).toList();
 
+  String? _markEntryError(_TestBatchMarkStudent student) {
+    final value = student.marks.text.trim().toUpperCase();
+    if (value.isEmpty || value == 'A') return null;
+    final number = int.tryParse(value);
+    final maxMarks = double.tryParse((_test?['total_marks'] ?? '').toString());
+    if (number == null || number < 0) return 'Enter a valid mark.';
+    if (maxMarks != null && number > maxMarks) {
+      final maxLabel = maxMarks == maxMarks.truncateToDouble()
+          ? maxMarks.toStringAsFixed(0)
+          : maxMarks.toString();
+      return '$number exceeds the maximum marks ($maxLabel). Enter a value from 0 to $maxLabel.';
+    }
+    return null;
+  }
+
   Widget _markStudentCard(_TestBatchMarkStudent student) {
     final readOnly = !_isAdmin && _hasExistingMarks && student.hasSavedMark;
+    final markError = _markEntryError(student);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.all(12),
-        child: Row(children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(student.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-            Text(student.rollNo, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
-          ])),
-          if (_hasExistingMarks && !_isAdmin && student.hasSavedMark)
-            Column(mainAxisSize: MainAxisSize.min, children: [
-              TextButton(onPressed: _saving ? null : () => _requestMarkEdit(student), child: const Text('Request Edit')),
-              if (_approvedEditRequests.containsKey(student.rollNo.trim().toUpperCase()))
-                TextButton(onPressed: _saving ? null : () => _applyApprovedMarkEdit(student), child: const Text('Apply Approved')),
-            ]),
-          SizedBox(
-            width: 120,
-            child: TextField(
-              controller: student.marks,
-              readOnly: readOnly,
-              keyboardType: TextInputType.text,
-              textCapitalization: TextCapitalization.characters,
-              inputFormatters: [MarksEntryInputFormatter()],
-              onChanged: (raw) {
-                final value = raw.trim().toUpperCase();
-                final maxMarks = double.tryParse((_test?['total_marks'] ?? '').toString());
-                final number = int.tryParse(value);
-                if (maxMarks != null && number != null && number > maxMarks) {
-                  final maxLabel = maxMarks == maxMarks.truncateToDouble() ? maxMarks.toStringAsFixed(0) : maxMarks.toString();
-                  setState(() => _error = 'Warning: $number exceeds the maximum marks ($maxLabel). Enter a value from 0 to $maxLabel.');
-                } else if (_error?.contains('exceeds the maximum marks') == true) {
-                  setState(() => _error = null);
-                } else {
-                  setState(() {});
-                }
-              },
-              decoration: const InputDecoration(
-                hintText: '0 / A',
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(student.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                Text(student.rollNo, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+              ])),
+              if (_hasExistingMarks && !_isAdmin && student.hasSavedMark)
+                Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextButton(onPressed: _saving ? null : () => _requestMarkEdit(student), child: const Text('Request Edit')),
+                  if (_approvedEditRequests.containsKey(student.rollNo.trim().toUpperCase()))
+                    TextButton(onPressed: _saving ? null : () => _applyApprovedMarkEdit(student), child: const Text('Apply Approved')),
+                ]),
+              SizedBox(
+                width: 120,
+                child: TextField(
+                  controller: student.marks,
+                  readOnly: readOnly,
+                  keyboardType: TextInputType.text,
+                  textCapitalization: TextCapitalization.characters,
+                  inputFormatters: [MarksEntryInputFormatter()],
+                  onChanged: (_) {
+                    setState(() {
+                      if (_error?.contains('exceeds the maximum marks') == true) {
+                        _error = null;
+                      }
+                    });
+                  },
+                  decoration: InputDecoration(
+                    hintText: '0 / A',
+                    border: const OutlineInputBorder(),
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    errorText: markError == null ? null : 'Invalid marks',
+                  ),
+                ),
               ),
-            ),
-          ),
-        ]),
+            ]),
+            if (markError != null) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Text(
+                  markError,
+                  style: TextStyle(color: Colors.red.shade800, fontSize: 12),
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
