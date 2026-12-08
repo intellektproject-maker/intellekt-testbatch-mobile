@@ -1201,7 +1201,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
   app.get('/test-batch/mark-entry/subjects', async (req, res) => {
     if (!await authorizeMarkEntry(req, res)) return;
     try {
-      const result = await pool.query("SELECT DISTINCT CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2) ORDER BY subject_name");
+      const result = await pool.query("SELECT DISTINCT CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name FROM public.tests t WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2) ORDER BY subject_name");
       return res.json({ subjects: result.rows.filter(row => row.subject_name) });
     } catch (error) {
       console.error('GET Test Batch mark-entry subjects error:', error);
@@ -1237,7 +1237,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
     if (!subjectId) return res.status(400).json({ error: 'Choose Mathematics or Physics.' });
     try {
-      const result = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER AS registration_count FROM public.tests t JOIN public.test_batch_subject_test_registrations r ON UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code)) WHERE t.subject_based_flow = TRUE AND t.subject_id = $1 GROUP BY t.test_code, t.subject_id, t.total_marks, t.class, t.board, t.test_date, t.test_date_from, t.test_date_to, t.created_at HAVING COUNT(DISTINCT UPPER(TRIM(r.roll_no))) > 0 ORDER BY t.created_at DESC, t.test_code", [subjectId]);
+      const result = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, t.class, t.board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, (SELECT COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER FROM public.test_batch_subject_test_registrations r WHERE UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))) AS registration_count FROM public.tests t WHERE t.subject_based_flow = TRUE AND t.subject_id = $1 ORDER BY COALESCE(t.test_date_from, t.test_date), t.created_at DESC, t.test_code", [subjectId]);
       return res.json({ tests: result.rows });
     } catch (error) {
       console.error('GET Test Batch mark-entry tests error:', error);
