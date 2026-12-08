@@ -733,10 +733,26 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
               },
               onSelected: _selectTest,
               fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
-                controller: controller, focusNode: focusNode, enabled: !_loading && _subject != null,
+                controller: controller,
+                focusNode: focusNode,
+                // Keep manual test-code entry available even if the subject
+                // list is empty or the subject endpoint has not returned data.
+                enabled: !_loading,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Test code', hintText: 'Type test code', border: OutlineInputBorder()),
-                onSubmitted: (_) => onSubmitted(),
+                textInputAction: TextInputAction.search,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: const InputDecoration(
+                  labelText: 'Test code',
+                  hintText: 'Type test code',
+                  border: OutlineInputBorder(),
+                ),
+                onSubmitted: (_) {
+                  final code = controller.text.trim();
+                  if (code.isNotEmpty && !_loading) {
+                    _selectTest(code.toUpperCase());
+                  }
+                },
               ),
             ),
             if (_loading) const Padding(
