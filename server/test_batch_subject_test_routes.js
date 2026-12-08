@@ -207,7 +207,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                (SELECT COUNT(DISTINCT UPPER(TRIM(r_count.roll_no)))::INTEGER
                 FROM ${REG_TABLE} r_count
                 WHERE UPPER(TRIM(r_count.test_code)) = UPPER(TRIM(t.test_code))
-                  AND (r_count.created_at AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date) AS registration_count
+                  AND (t.subject_id = 2 OR (r_count.created_at AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date)) AS registration_count
         FROM ${TABLE} t
         WHERE t.subject_based_flow = TRUE
         ORDER BY t.created_at DESC, t.test_code ASC
@@ -252,7 +252,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
                 TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from,
                 TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to,
                 TO_CHAR(t.registration_close_date, 'YYYY-MM-DD') AS registration_close_date,
-                ((NOW() AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date) AS registration_open,
+                (t.subject_id = 2 OR (NOW() AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date) AS registration_open,
                 (r.id IS NOT NULL) AS is_registered,
                 (r.id IS NULL AND t.subject_id = 1 AND t.test_date_from IS NOT NULL
                   AND (NOW() AT TIME ZONE 'Asia/Kolkata')::date >= t.test_date_from) AS is_lapsed,
@@ -270,7 +270,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
          LEFT JOIN ${REG_TABLE} r
            ON UPPER(TRIM(r.roll_no)) = $1
           AND UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))
-          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date
+          AND (t.subject_id = 2 OR (r.created_at AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date)
          WHERE t.subject_based_flow = TRUE
            AND TRIM(t.class) = TRIM($2)
            AND UPPER(TRIM(t.board)) = UPPER(TRIM($3))
@@ -354,17 +354,28 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       const test = testResult.rows[0];
       const subject = normalizeSubject(test.subject_name);
       const registrationClose = String(test.registration_close_date || '').trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(registrationClose)) {
-        await client.query('ROLLBACK');
-        return res.status(409).json({ error: 'Registration closing date is not configured for this test. Please contact the academy.' });
-      }
-      const registrationWindow = await client.query(
-        `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date <= $1::date AS is_open`,
-        [registrationClose]
-      );
-      if (!registrationWindow.rows[0]?.is_open) {
-        await client.query('ROLLBACK');
-        return res.status(403).json({ error: 'Registration closed on ' + registrationClose + '.' });
+      if (subject === 'Mathematics') {
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationClose)) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: 'Maths registration deadline could not be calculated. Please contact the academy.' });
+        }
+        const registrationWindow = await client.query(
+          `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata') < ($1::date + INTERVAL '1 day') AS is_open`,
+          [registrationClose]
+        );
+        if (!registrationWindow.rows[0]?.is_open) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'Registration closed at 11:59 PM on ' + registrationClose + '.' });
+        }
+      } else if (subject === 'Physics') {
+        const registrationWindow = await client.query(
+          `SELECT (NOW() AT TIME ZONE 'Asia/Kolkata') < $1::date::timestamp AS is_open`,
+          [testDate]
+        );
+        if (!registrationWindow.rows[0]?.is_open) {
+          await client.query('ROLLBACK');
+          return res.status(403).json({ error: 'Registration closes at 11:59 PM on the day before the selected test date.' });
+        }
       }
       if (subject === 'Mathematics') {
         const from = String(test.test_date_from || '').trim();
@@ -482,7 +493,9 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
-    const registrationClose = body.registration_close_date ? String(body.registration_close_date).trim() : null;
+    const registrationClose = subject === 'Mathematics' && from
+      ? new Date(new Date(`${from}T00:00:00.000Z`).getTime() - 86400000).toISOString().slice(0, 10)
+      : null;
     const createdBy = String(body.adminId || body.created_by || '').trim() || null;
 
     const missing = [];
@@ -506,9 +519,6 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       }
     } else if (from || to) {
       return res.status(400).json({ error: 'Physics does not use a test date range.' });
-    }
-    if (!registrationClose || !/^\d{4}-\d{2}-\d{2}$/.test(registrationClose)) {
-      return res.status(400).json({ error: 'A valid registration closing date is required.' });
     }
 
     const client = await pool.connect();
@@ -601,7 +611,9 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const hours = Number(body.duration_hours ?? body.durationHours);
     const from = body.test_date_from ? String(body.test_date_from).trim() : null;
     const to = body.test_date_to ? String(body.test_date_to).trim() : null;
-    const registrationClose = body.registration_close_date ? String(body.registration_close_date).trim() : null;
+    const registrationClose = subject === 'Mathematics' && from
+      ? new Date(new Date(`${from}T00:00:00.000Z`).getTime() - 86400000).toISOString().slice(0, 10)
+      : null;
     const missing = [];
     if (!testCode) missing.push('test code');
     if (!['Mathematics', 'Physics'].includes(subject)) missing.push('subject');
@@ -623,9 +635,6 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       }
     } else if (from || to) {
       return res.status(400).json({ error: 'Physics does not use a test date range.' });
-    }
-    if (!registrationClose || !/^\d{4}-\d{2}-\d{2}$/.test(registrationClose)) {
-      return res.status(400).json({ error: 'A valid registration closing date is required.' });
     }
     try {
       const subjectResult = await pool.query(
