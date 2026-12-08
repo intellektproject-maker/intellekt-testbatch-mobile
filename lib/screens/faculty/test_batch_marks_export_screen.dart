@@ -40,6 +40,8 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     setState(() { _loading = true; _error = null; _tests = []; _testCode = null; _test = null; _students = []; });
     try {
       final query = <String, dynamic>{
+        // The export endpoints verify faculty/admin access using this ID.
+        'adminId': widget.adminId,
         if (_className != null) 'class': _className,
         if (_board != null) 'board': _board,
         if (_subject != null) 'subject': _subject,
@@ -109,7 +111,10 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     }
     setState(() { _testCode = code; _test = null; _students = []; _loading = true; _error = null; });
     try {
-      final response = await _api.get('/test-batch/mark-entry/export/${Uri.encodeComponent(code)}');
+      final response = await _api.get(
+        '/test-batch/mark-entry/export/${Uri.encodeComponent(code)}',
+        queryParameters: {'adminId': widget.adminId},
+      );
       final data = response.data;
       if (data is! Map) throw Exception('Invalid marks export response.');
       final test = data['test'] is Map ? Map<String, dynamic>.from(data['test'] as Map) : <String, dynamic>{};
