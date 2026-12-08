@@ -143,13 +143,33 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   String? _subject;
   String? _testCode;
   String? _classFilter, _boardFilter;
+  DateTimeRange? _testDateRange;
   Map<String, dynamic>? _test;
   bool _hasExistingMarks = false, _editingExisting = false;
   Map<String, Map<String, dynamic>> _approvedEditRequests = {};
   bool get _isAdmin => const {'IG001','IG002'}.contains(widget.adminId.trim().toUpperCase());
+  DateTime _dateOnly(DateTime value) => DateTime(value.year, value.month, value.day);
+
+  DateTime? _testDate(dynamic value) {
+    if (value == null) return null;
+    final parsed = DateTime.tryParse(value.toString());
+    return parsed == null ? null : _dateOnly(parsed);
+  }
+
+  bool _overlapsSelectedDateRange(Map<String, dynamic> test) {
+    final selected = _testDateRange;
+    if (selected == null) return true;
+    final testStart = _testDate(test['test_date_from']) ?? _testDate(test['test_date']);
+    final testEnd = _testDate(test['test_date_to']) ?? testStart;
+    if (testStart == null || testEnd == null) return false;
+    return !testStart.isAfter(_dateOnly(selected.end)) &&
+        !testEnd.isBefore(_dateOnly(selected.start));
+  }
+
   List<Map<String, dynamic>> get _filteredTests => _tests.where((test) =>
     (_classFilter == null || (test['class'] ?? '').toString() == _classFilter) &&
-    (_boardFilter == null || (test['board'] ?? '').toString().toUpperCase() == _boardFilter)).toList();
+    (_boardFilter == null || (test['board'] ?? '').toString().toUpperCase() == _boardFilter) &&
+    _overlapsSelectedDateRange(test)).toList();
   List<String> get _classOptions => _availableClasses.toSet().toList()..sort();
   List<String> get _boardOptions => _availableBoards.map((v) => v.toUpperCase()).toSet().toList()..sort();
   bool _loading = true;
@@ -276,6 +296,39 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   void _resetTestSelection() {
     _clearStudents();
     setState(() { _testCode = null; _error = null; _message = null; });
+  }
+
+  Future<void> _pickTestDateRange() async {
+    final now = DateTime.now();
+    final initial = _testDateRange ?? DateTimeRange(
+      start: DateTime(now.year, now.month, now.day),
+      end: DateTime(now.year, now.month, now.day).add(const Duration(days: 7)),
+    );
+    final picked = await showDateRangePicker(
+      context: context,
+      locale: const Locale('en', 'GB'),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+      initialDateRange: initial,
+      helpText: 'Filter tests by test date range',
+      saveText: 'Apply date filter',
+    );
+    if (picked != null && mounted) {
+      _resetTestSelection();
+      setState(() => _testDateRange = DateTimeRange(
+        start: _dateOnly(picked.start),
+        end: _dateOnly(picked.end),
+      ));
+    }
+  }
+
+  String _formatSelectedDate(DateTime value) =>
+      '${value.day.toString().padLeft(2, '0')}/'
+      '${value.month.toString().padLeft(2, '0')}/${value.year}';
+
+  void _clearTestDateRange() {
+    _resetTestSelection();
+    setState(() => _testDateRange = null);
   }
 
   Future<void> _loadSubjects() async {
@@ -654,6 +707,23 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
                 },
               ),
             ],
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _pickTestDateRange,
+              icon: const Icon(Icons.date_range_outlined),
+              label: Text(_testDateRange == null
+                  ? 'Filter test codes by date range'
+                  : 'Test dates: ${_formatSelectedDate(_testDateRange!.start)} - ${_formatSelectedDate(_testDateRange!.end)}'),
+            ),
+            if (_testDateRange != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _loading ? null : _clearTestDateRange,
+                  icon: const Icon(Icons.clear),
+                  label: const Text('Clear date filter'),
+                ),
+              ),
             const SizedBox(height: 12),
             Autocomplete<String>(
               optionsBuilder: (value) {
