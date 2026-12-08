@@ -1279,7 +1279,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     const subjectId = subject.includes('math') ? 1 : subject.includes('phys') ? 2 : null;
     const fromDate = String(req.query.fromDate || '').trim();
     const toDate = String(req.query.toDate || '').trim();
-    const validDate = value => !value || /^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+    const validDate = value => !value || /^\d{4}-\d{2}-\d{2}$/.test(value);
     if (!validDate(fromDate) || !validDate(toDate)) return res.status(400).json({ error: 'Use valid YYYY-MM-DD dates for the date range.' });
     if (fromDate && toDate && fromDate > toDate) return res.status(400).json({ error: 'The date range start must be before its end.' });
     try {
