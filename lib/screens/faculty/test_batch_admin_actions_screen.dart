@@ -6,6 +6,7 @@ import '../../core/constants/colors.dart';
 import '../../widgets/academic_year_range_filter.dart';
 import '../../widgets/marks_entry_input_formatter.dart';
 import 'test_batch_subject_test_screen.dart';
+import 'test_batch_marks_export_screen.dart';
 
 /// Mobile Test Batch actions for admins IG001 / IG002 and faculty IG003 onward.
 /// All records are loaded from and saved to the dedicated Test Batch API.
@@ -666,6 +667,18 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     children: [
       if (_error != null) _notice(_error!, error: true),
       if (_message != null) _notice(_message!, error: false),
+      Align(
+        alignment: Alignment.centerRight,
+        child: OutlinedButton.icon(
+          onPressed: _loading || _saving ? null : () {
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => TestBatchMarksExportScreen(adminId: widget.adminId),
+            ));
+          },
+          icon: const Icon(Icons.image_outlined),
+          label: const Text('Export Marks as JPG'),
+        ),
+      ),
       Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
