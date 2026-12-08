@@ -117,12 +117,22 @@ class _TestBatchRegistrationScreenState
       test['attendance_status']?.toString().trim().toLowerCase() == 'absent';
 
   bool _isWithinRegistrationWindow(Map<String, dynamic> test) {
-    final open = _dateOnly(test['registration_open_date']);
+    final subject = test['subject_name']?.toString().trim().toLowerCase() ?? '';
+
+    // Physics has no fixed closing date on the posted test. The student picks
+    // their own writing date, and the backend enforces registration until
+    // 11:59 PM on the previous day for that selected date.
+    if (subject.contains('physics')) return true;
+
+    // Mathematics registration closes at 11:59 PM on the day before the
+    // configured test range begins. registration_open_date is intentionally
+    // null, so do not treat a missing opening date as a closed window.
     final close = _dateOnly(test['registration_close_date']);
-    if (open == null || close == null || close.isBefore(open)) return false;
+    if (close == null) return false;
+
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    return !today.isBefore(open) && !today.isAfter(close);
+    return !today.isAfter(close);
   }
 
   String _categoryForTest(Map<String, dynamic> test) {
@@ -838,8 +848,10 @@ class _TestBatchRegistrationScreenState
       if (chapter.isNotEmpty) 'Chapter: $chapter',
       if (isNewRule && subject.toLowerCase().contains('math'))
         'Test date range: ${_formatDate(test['test_date_from'])} - ${_formatDate(test['test_date_to'])}',
-      if (isNewRule)
-        'Registration period: ${_formatDate(test['registration_open_date'])} - ${_formatDate(test['registration_close_date'])}',
+      if (isNewRule && subject.toLowerCase().contains('math'))
+        'Registration closes: ${_formatDate(test['registration_close_date'])} at 11:59 PM',
+      if (isNewRule && subject.toLowerCase().contains('physics'))
+        'Registration closes at 11:59 PM on the day before your selected test date',
       if (!isNewRule)
         'Registration: ${_formatDate(test['application_open_date'])} - ${_formatDate(test['application_close_date'])}',
     ];
