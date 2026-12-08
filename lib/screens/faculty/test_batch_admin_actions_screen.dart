@@ -595,7 +595,10 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   }
 
   Widget _markStudentCard(_TestBatchMarkStudent student) {
-    final readOnly = !_isAdmin && _hasExistingMarks && student.hasSavedMark;
+    // Saved marks stay locked for everyone by default. Admins can unlock them
+    // only through the explicit 'Edit saved marks' action.
+    final readOnly = _hasExistingMarks && student.hasSavedMark &&
+        (!_isAdmin || !_editingExisting);
     final markError = _markEntryError(student);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
