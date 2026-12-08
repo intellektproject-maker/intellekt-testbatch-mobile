@@ -26,8 +26,8 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
   DateTimeRange? _dateRange;
   bool _loading = false, _exporting = false;
 
-  String _dateString(DateTime d) => '\${d.year.toString().padLeft(4, '0')}-\${d.month.toString().padLeft(2, '0')}-\${d.day.toString().padLeft(2, '0')}';
-  String _displayDate(DateTime d) => '\${d.day.toString().padLeft(2, '0')}/\${d.month.toString().padLeft(2, '0')}/\${d.year}';
+  String _dateString(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+  String _displayDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
   String _value(dynamic v, {String fallback = '-'}) {
     final s = v?.toString().trim() ?? '';
     return s.isEmpty || s.toLowerCase() == 'null' ? fallback : s;
@@ -109,7 +109,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     }
     setState(() { _testCode = code; _test = null; _students = []; _loading = true; _error = null; });
     try {
-      final response = await _api.get('/test-batch/mark-entry/export/\${Uri.encodeComponent(code)}');
+      final response = await _api.get('/test-batch/mark-entry/export/${Uri.encodeComponent(code)}');
       final data = response.data;
       if (data is! Map) throw Exception('Invalid marks export response.');
       final test = data['test'] is Map ? Map<String, dynamic>.from(data['test'] as Map) : <String, dynamic>{};
@@ -137,9 +137,9 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
       final jpgBytes = img.encodeJpg(decoded, quality: 94);
       final code = (_testCode ?? 'test').replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
       await SharePlus.instance.share(ShareParams(
-        files: [XFile.fromData(Uint8List.fromList(jpgBytes), mimeType: 'image/jpeg', name: 'INTELLEKT_Test_Batch_Marks_\${code}.jpg')],
-        subject: 'INTELLEKT Test Batch Marks – \${code}',
-        text: 'Test Batch marks report for \${code}',
+        files: [XFile.fromData(Uint8List.fromList(jpgBytes), mimeType: 'image/jpeg', name: 'INTELLEKT_Test_Batch_Marks_${code}.jpg')],
+        subject: 'INTELLEKT Test Batch Marks – ${code}',
+        text: 'Test Batch marks report for ${code}',
       ));
     } catch (error) {
       if (mounted) setState(() => _error = 'JPG export failed: $error');
@@ -160,7 +160,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
   Widget _filterDropdown(String label, String? value, List<String> values, ValueChanged<String?> onChanged) {
     final unique = values.toSet().toList()..sort();
     return DropdownButtonFormField<String>(
-      key: ValueKey('$label-\${unique.join('|')}'),
+      key: ValueKey('$label-${unique.join('|')}'),
       initialValue: unique.contains(value) ? value : null,
       isExpanded: true,
       decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
@@ -185,7 +185,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
           _filterDropdown('Board', _board, _boards, _changeBoard),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
-            key: ValueKey('subject-\${_subject ?? 'all'}'),
+            key: ValueKey('subject-${_subject ?? 'all'}'),
             initialValue: _subject ?? '',
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Subject', border: OutlineInputBorder()),
@@ -200,7 +200,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
           OutlinedButton.icon(
             onPressed: _loading ? null : _pickDateRange,
             icon: const Icon(Icons.date_range_outlined),
-            label: Text(_dateRange == null ? 'Select test date range / week' : '\${_displayDate(_dateRange!.start)} – \${_displayDate(_dateRange!.end)}'),
+            label: Text(_dateRange == null ? 'Select test date range / week' : '${_displayDate(_dateRange!.start)} – ${_displayDate(_dateRange!.end)}'),
           ),
           if (_dateRange != null)
             Align(alignment: Alignment.centerRight, child: TextButton.icon(
@@ -209,7 +209,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             )),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
-            key: ValueKey('test-code-\${codes.join('|')}'),
+            key: ValueKey('test-code-${codes.join('|')}'),
             initialValue: codes.contains(_testCode) ? _testCode : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Test Code', border: OutlineInputBorder()),
@@ -248,7 +248,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     for (var i = 0; i < _students.length; i++) {
       final s = _students[i], status = _value(s['export_status'], fallback: 'Lapsed');
       rows.add(TableRow(children: [
-        _cell('\${i + 1}'), _cell(_value(s['name'])), _cell(_value(s['roll_no'])),
+        _cell('${i + 1}'), _cell(_value(s['name'])), _cell(_value(s['roll_no'])),
         _cell(_value(s['marks_obtained'])),
         _cell(_value(s['recorded_total_marks'], fallback: _value(test['total_marks']))),
         _cell(status, color: _statusColor(status)),
@@ -268,12 +268,12 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
           const Text('TEST BATCH – MARKS REPORT', style: TextStyle(color: Color(0xFF20233A), fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 14),
           Wrap(spacing: 26, runSpacing: 8, children: [
-            Text('Test Code: \${_value(test['test_code'])}'),
-            Text('Subject: \${_value(test['subject_name'])}'),
-            Text('Class: \${_value(test['class'])}'),
-            Text('Board: \${_value(test['board'])}'),
-            Text('Test Date: \${_value(test['test_date'])}'),
-            Text('Maximum Marks: \${_value(test['total_marks'])}'),
+            Text('Test Code: ${_value(test['test_code'])}'),
+            Text('Subject: ${_value(test['subject_name'])}'),
+            Text('Class: ${_value(test['class'])}'),
+            Text('Board: ${_value(test['board'])}'),
+            Text('Test Date: ${_value(test['test_date'])}'),
+            Text('Maximum Marks: ${_value(test['total_marks'])}'),
           ]),
           const SizedBox(height: 18),
           Table(columnWidths: const {
@@ -281,7 +281,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             3: FlexColumnWidth(1), 4: FlexColumnWidth(1), 5: FlexColumnWidth(1.4),
           }, children: rows),
           const SizedBox(height: 16),
-          Text('Total students: \${_students.length}     Present: $present     Absent: $absent     Lapsed: $lapsed     Not Registered: $notRegistered',
+          Text('Total students: ${_students.length}     Present: $present     Absent: $absent     Lapsed: $lapsed     Not Registered: $notRegistered',
             style: const TextStyle(color: Color(0xFF000351), fontWeight: FontWeight.w800, fontSize: 13)),
         ]),
       ),
@@ -299,7 +299,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
       if (_test != null && !_loading) ...[
         const SizedBox(height: 12),
         Row(children: [
-          Expanded(child: Text('Report preview (\${_students.length} students)', style: const TextStyle(color: AppColors.primary, fontSize: 17, fontWeight: FontWeight.w800))),
+          Expanded(child: Text('Report preview (${_students.length} students)', style: const TextStyle(color: AppColors.primary, fontSize: 17, fontWeight: FontWeight.w800))),
           FilledButton.icon(
             onPressed: _exporting || _students.isEmpty ? null : _exportJpg,
             icon: _exporting ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.image_outlined),
