@@ -87,12 +87,18 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     await _loadOptions();
   }
 
-  Future<void> _changeFilter({String? className, String? board, String? subject}) async {
-    setState(() {
-      _className = className;
-      _board = board;
-      _subject = subject;
-    });
+  Future<void> _changeClass(String? value) async {
+    setState(() => _className = value);
+    await _loadOptions();
+  }
+
+  Future<void> _changeBoard(String? value) async {
+    setState(() => _board = value);
+    await _loadOptions();
+  }
+
+  Future<void> _changeSubject(String? value) async {
+    setState(() => _subject = value);
     await _loadOptions();
   }
 
@@ -174,9 +180,9 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           const Text('Filter marks report', style: TextStyle(color: AppColors.primary, fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
-          _filterDropdown('Class', _className, _classes, (v) => _changeFilter(className: v)),
+          _filterDropdown('Class', _className, _classes, _changeClass),
           const SizedBox(height: 10),
-          _filterDropdown('Board', _board, _boards, (v) => _changeFilter(board: v)),
+          _filterDropdown('Board', _board, _boards, _changeBoard),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             key: ValueKey('subject-\${_subject ?? 'all'}'),
@@ -188,7 +194,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
               DropdownMenuItem(value: 'Mathematics', child: Text('Mathematics')),
               DropdownMenuItem(value: 'Physics', child: Text('Physics')),
             ],
-            onChanged: (v) => _changeFilter(subject: v == null || v.isEmpty ? null : v),
+            onChanged: (v) => _changeSubject(v == null || v.isEmpty ? null : v),
           ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
