@@ -738,36 +738,41 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
                 ),
               ),
             const SizedBox(height: 12),
-            Autocomplete<String>(
-              optionsBuilder: (value) {
-                final query = value.text.trim().toUpperCase();
-                return _filteredTests.map((test) => (test['test_code'] ?? '').toString())
-                  .where((code) => query.isEmpty || code.toUpperCase().contains(query));
-              },
-              onSelected: _selectTest,
-              fieldViewBuilder: (context, controller, focusNode, onSubmitted) => TextField(
-                controller: controller,
-                focusNode: focusNode,
-                // Keep manual test-code entry available even if the subject
-                // list is empty or the subject endpoint has not returned data.
-                enabled: !_loading,
-                textCapitalization: TextCapitalization.characters,
-                textInputAction: TextInputAction.search,
-                autocorrect: false,
-                enableSuggestions: false,
-                decoration: const InputDecoration(
-                  labelText: 'Test code',
-                  hintText: 'Type test code',
-                  border: OutlineInputBorder(),
-                ),
-                onSubmitted: (_) {
-                  final code = controller.text.trim();
-                  if (code.isNotEmpty && !_loading) {
-                    _selectTest(code.toUpperCase());
-                  }
-                },
+            DropdownButtonFormField<String>(
+              value: _filteredTests.any((test) => (test['test_code'] ?? '').toString() == _testCode)
+                  ? _testCode
+                  : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Test code',
+                hintText: 'Select a posted test code',
+                border: OutlineInputBorder(),
               ),
+              items: _filteredTests.map((test) {
+                final code = (test['test_code'] ?? '').toString();
+                final dateFrom = (test['test_date_from'] ?? test['test_date'] ?? '').toString();
+                final dateTo = (test['test_date_to'] ?? dateFrom).toString();
+                final dateLabel = dateFrom.isEmpty
+                    ? ''
+                    : dateFrom == dateTo ? dateFrom : '$dateFrom - $dateTo';
+                return DropdownMenuItem<String>(
+                  value: code,
+                  child: Text(dateLabel.isEmpty ? code : '$code  •  $dateLabel',
+                      overflow: TextOverflow.ellipsis),
+                );
+              }).toList(),
+              onChanged: _loading || _filteredTests.isEmpty ? null : _selectTest,
             ),
+            if (_subject != null && !_loading && _filteredTests.isEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _testDateRange == null
+                      ? 'No posted tests are available for this subject.'
+                      : 'No posted tests found for the selected date range. Try another date range.',
+                  style: const TextStyle(color: AppColors.textSecondary),
+                ),
+              ),
             if (_loading) const Padding(
               padding: EdgeInsets.only(top: 12),
               child: LinearProgressIndicator(),
