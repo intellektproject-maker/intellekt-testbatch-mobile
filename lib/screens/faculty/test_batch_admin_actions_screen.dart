@@ -136,7 +136,7 @@ class _TestBatchMarkStudent {
 }
 
 class _EnterMarksTabState extends State<_EnterMarksTab> {
-  List<String> _subjects = [];
+  List<String> _subjects = ['Mathematics', 'Physics'];
   List<String> _availableClasses = [];
   List<String> _availableBoards = [];
   List<Map<String, dynamic>> _tests = [];
@@ -349,7 +349,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
         if (normalized.any((value) => value.contains('phys'))) 'Physics',
       ];
       if (!mounted) return;
-      setState(() { _subjects = subjects; _loading = false; });
+      setState(() { _subjects = ['Mathematics', 'Physics']; _loading = false; });
     } catch (error) {
       if (mounted) setState(() { _error = _friendlyError(error); _loading = false; });
     }
@@ -360,6 +360,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     _clearStudents();
     setState(() {
       _subject = subject;
+      if (subject == 'Physics') _testDateRange = null;
       _testCode = null;
       _classFilter = null;
       _boardFilter = null;
@@ -721,55 +722,70 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
               ),
             ],
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _loading ? null : _pickTestDateRange,
-              icon: const Icon(Icons.date_range_outlined),
-              label: Text(_testDateRange == null
-                  ? 'Filter test codes by date range'
-                  : 'Test dates: ${_formatSelectedDate(_testDateRange!.start)} - ${_formatSelectedDate(_testDateRange!.end)}'),
-            ),
-            if (_testDateRange != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _loading ? null : _clearTestDateRange,
-                  icon: const Icon(Icons.clear),
-                  label: const Text('Clear date filter'),
+            if (_subject == 'Mathematics') ...[
+              OutlinedButton.icon(
+                onPressed: _loading ? null : _pickTestDateRange,
+                icon: const Icon(Icons.date_range_outlined),
+                label: Text(_testDateRange == null
+                    ? 'Filter test codes by date range'
+                    : 'Test dates: ${_formatSelectedDate(_testDateRange!.start)} - ${_formatSelectedDate(_testDateRange!.end)}'),
+              ),
+              if (_testDateRange != null)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _loading ? null : _clearTestDateRange,
+                    icon: const Icon(Icons.clear),
+                    label: const Text('Clear date filter'),
+                  ),
                 ),
+              const SizedBox(height: 12),
+            ],
+            if (_subject == 'Physics')
+              const Padding(
+                padding: EdgeInsets.only(top: 8, bottom: 12),
+                child: Text('Physics tests are listed without a date-range filter.',
+                    style: TextStyle(color: AppColors.textSecondary)),
               ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _filteredTests.any((test) => (test['test_code'] ?? '').toString() == _testCode)
-                  ? _testCode
-                  : null,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Test code',
-                hintText: 'Select a posted test code',
-                border: OutlineInputBorder(),
+            if (_subject != null)
+              DropdownButtonFormField<String>(
+                value: _filteredTests.any((test) => (test['test_code'] ?? '').toString() == _testCode)
+                    ? _testCode
+                    : null,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Test code',
+                  hintText: 'Select a posted test code',
+                  border: OutlineInputBorder(),
+                ),
+                items: _filteredTests.map((test) {
+                  final code = (test['test_code'] ?? '').toString();
+                  final dateFrom = (test['test_date_from'] ?? test['test_date'] ?? '').toString();
+                  final dateTo = (test['test_date_to'] ?? dateFrom).toString();
+                  final dateLabel = dateFrom.isEmpty
+                      ? ''
+                      : dateFrom == dateTo ? dateFrom : '$dateFrom - $dateTo';
+                  return DropdownMenuItem<String>(
+                    value: code,
+                    child: Text(dateLabel.isEmpty ? code : '$code  •  $dateLabel',
+                        overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+                onChanged: _loading || _filteredTests.isEmpty ? null : _selectTest,
               ),
-              items: _filteredTests.map((test) {
-                final code = (test['test_code'] ?? '').toString();
-                final dateFrom = (test['test_date_from'] ?? test['test_date'] ?? '').toString();
-                final dateTo = (test['test_date_to'] ?? dateFrom).toString();
-                final dateLabel = dateFrom.isEmpty
-                    ? ''
-                    : dateFrom == dateTo ? dateFrom : '$dateFrom - $dateTo';
-                return DropdownMenuItem<String>(
-                  value: code,
-                  child: Text(dateLabel.isEmpty ? code : '$code  •  $dateLabel',
-                      overflow: TextOverflow.ellipsis),
-                );
-              }).toList(),
-              onChanged: _loading || _filteredTests.isEmpty ? null : _selectTest,
-            ),
+            if (_subject == null)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Choose Mathematics or Physics to view test codes.',
+                    style: TextStyle(color: AppColors.textSecondary)),
+              ),
             if (_subject != null && !_loading && _filteredTests.isEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
-                  _testDateRange == null
-                      ? 'No posted tests are available for this subject.'
-                      : 'No posted tests found for the selected date range. Try another date range.',
+                  _subject == 'Mathematics' && _testDateRange != null
+                      ? 'No Mathematics tests found for the selected date range. Try another date range.'
+                      : 'No posted tests are available for this subject.',
                   style: const TextStyle(color: AppColors.textSecondary),
                 ),
               ),
