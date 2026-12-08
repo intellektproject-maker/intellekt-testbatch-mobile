@@ -1063,7 +1063,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
           ON UPPER(TRIM(m.roll_no)) = UPPER(TRIM(r.roll_no))
           AND UPPER(TRIM(m.test_code)) = UPPER(TRIM(r.test_code))
         WHERE t.subject_based_flow = TRUE AND t.subject_id IN (1,2)
-          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN t.registration_open_date AND t.registration_close_date
+          AND (r.created_at AT TIME ZONE 'Asia/Kolkata')::date <= t.registration_close_date
       `);
       return res.json({ tests: tests.rows, series: [], students: students.rows, registrations: registrations.rows });
     } catch (error) {
