@@ -182,9 +182,6 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   void initState() {
     super.initState();
     _subjects = ['Mathematics', 'Physics'];
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _promptForSubject();
-    });
   }
 
   @override
@@ -335,30 +332,6 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     setState(() => _testDateRange = null);
   }
 
-  Future<void> _promptForSubject() async {
-    if (!mounted || _loading || _saving) return;
-    final selected = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Choose subject'),
-        content: const Text('Select the subject before choosing a test code.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'Mathematics'),
-            child: const Text('Mathematics'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, 'Physics'),
-            child: const Text('Physics'),
-          ),
-        ],
-      ),
-    );
-    if (selected != null && mounted) {
-      await _selectSubject(selected);
-    }
-  }
 
   Future<void> _selectSubject(String? subject) async {
     if (subject == null) return;
@@ -691,20 +664,21 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Test Batch – Enter Marks', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.primary)),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _subject == null ? 'Subject not selected' : 'Subject: $_subject',
-                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary),
+            const Text('Subject', style: TextStyle(fontWeight: FontWeight.w600)),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: _subjects.map((subject) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Radio<String>(
+                    value: subject,
+                    groupValue: _subject,
+                    onChanged: _loading || _saving ? null : _selectSubject,
                   ),
-                ),
-                TextButton.icon(
-                  onPressed: _loading || _saving ? null : _promptForSubject,
-                  icon: const Icon(Icons.swap_horiz),
-                  label: Text(_subject == null ? 'Choose subject' : 'Change'),
-                ),
-              ],
+                  Text(subject),
+                ],
+              )).toList(),
             ),
             if (_subject != null && _classOptions.isNotEmpty) ...[
               const SizedBox(height: 8),
@@ -756,12 +730,6 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
                 ),
               const SizedBox(height: 12),
             ],
-            if (_subject == 'Physics')
-              const Padding(
-                padding: EdgeInsets.only(top: 8, bottom: 12),
-                child: Text('Physics tests are listed without a date-range filter.',
-                    style: TextStyle(color: AppColors.textSecondary)),
-              ),
             if (_subject != null)
               DropdownButtonFormField<String>(
                 value: _filteredTests.any((test) => (test['test_code'] ?? '').toString() == _testCode)
