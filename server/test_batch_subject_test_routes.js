@@ -355,7 +355,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       const subject = normalizeSubject(test.subject_name);
       const registrationClose = String(test.registration_close_date || '').trim();
       if (subject === 'Mathematics') {
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(registrationClose)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(registrationClose)) {
           await client.query('ROLLBACK');
           return res.status(409).json({ error: 'Maths registration deadline could not be calculated. Please contact the academy.' });
         }
