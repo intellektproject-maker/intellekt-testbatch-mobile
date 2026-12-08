@@ -120,22 +120,14 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                       const SizedBox(height: 16),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          double subjectPercentage(String subject) {
-                            final subjectMarks = provider.marks.where((mark) {
-                              final name = mark['subject_name']
-                                      ?.toString()
-                                      .toLowerCase() ??
-                                  '';
-                              return name.contains(subject);
-                            });
+                          double marksPercentage() {
                             double number(dynamic value) =>
                                 double.tryParse(value?.toString() ?? '') ?? 0;
-                            final obtained = subjectMarks.fold<double>(
+                            final obtained = provider.marks.fold<double>(
                               0,
-                              (sum, mark) =>
-                                  sum + number(mark['marks_obtained']),
+                              (sum, mark) => sum + number(mark['marks_obtained']),
                             );
-                            final maximum = subjectMarks.fold<double>(
+                            final maximum = provider.marks.fold<double>(
                               0,
                               (sum, mark) => sum + number(mark['total_marks']),
                             );
@@ -157,28 +149,15 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                                   route: AppRoutes.testBatchAttendance,
                                 ),
                               ),
-                              if (provider.isMathematicsRegistered)
-                                SizedBox(
-                                  width: tileWidth,
-                                  child: _AcademicSummaryLauncher(
-                                    title: 'Mathematics',
-                                    value:
-                                        '${subjectPercentage('math').toStringAsFixed(1)}%',
-                                    icon: Icons.calculate_outlined,
-                                    route: AppRoutes.testBatchMarks,
-                                  ),
+                              SizedBox(
+                                width: tileWidth,
+                                child: _AcademicSummaryLauncher(
+                                  title: 'Marks',
+                                  value: '${marksPercentage().toStringAsFixed(1)}%',
+                                  icon: Icons.assessment_outlined,
+                                  route: AppRoutes.testBatchMarks,
                                 ),
-                              if (provider.isPhysicsRegistered)
-                                SizedBox(
-                                  width: tileWidth,
-                                  child: _AcademicSummaryLauncher(
-                                    title: 'Physics',
-                                    value:
-                                        '${subjectPercentage('physics').toStringAsFixed(1)}%',
-                                    icon: Icons.science_outlined,
-                                    route: AppRoutes.testBatchMarks,
-                                  ),
-                                ),
+                              ),
                             ],
                           );
                         },
