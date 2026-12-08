@@ -333,26 +333,13 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   }
 
   Future<void> _loadSubjects() async {
-    setState(() { _loading = true; _error = null; });
-    try {
-      final response = await widget.api.get(
-        '/test-batch/mark-entry/subjects',
-        queryParameters: {'adminId': widget.adminId},
-      );
-      final raw = response.data is Map ? response.data['subjects'] : null;
-      final sourceSubjects = raw is List
-          ? raw.map((item) => item is Map ? (item['subject_name'] ?? item['subject'] ?? '').toString() : item.toString()).toList()
-          : <String>[];
-      final normalized = sourceSubjects.map((value) => value.toLowerCase()).toSet();
-      final subjects = <String>[
-        if (normalized.any((value) => value.contains('math'))) 'Mathematics',
-        if (normalized.any((value) => value.contains('phys'))) 'Physics',
-      ];
-      if (!mounted) return;
-      setState(() { _subjects = ['Mathematics', 'Physics']; _loading = false; });
-    } catch (error) {
-      if (mounted) setState(() { _error = _friendlyError(error); _loading = false; });
-    }
+    // Both subject choices are always shown, even when one currently has no
+    // posted tests. The subject-specific test list is loaded after selection.
+    if (mounted) setState(() {
+      _subjects = ['Mathematics', 'Physics'];
+      _loading = false;
+      _error = null;
+    });
   }
 
   Future<void> _selectSubject(String? subject) async {
