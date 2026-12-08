@@ -100,7 +100,11 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
   }
 
   Future<void> _changeSubject(String? value) async {
-    setState(() => _subject = value);
+    setState(() {
+      _subject = value;
+      // Physics has individually selected test dates, not a Maths date range.
+      if (value == 'Physics') _dateRange = null;
+    });
     await _loadOptions();
   }
 
@@ -201,17 +205,19 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             ],
             onChanged: (v) => _changeSubject(v == null || v.isEmpty ? null : v),
           ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: _loading ? null : _pickDateRange,
-            icon: const Icon(Icons.date_range_outlined),
-            label: Text(_dateRange == null ? 'Select test date range / week' : '${_displayDate(_dateRange!.start)} – ${_displayDate(_dateRange!.end)}'),
-          ),
-          if (_dateRange != null)
-            Align(alignment: Alignment.centerRight, child: TextButton.icon(
-              onPressed: _loading ? null : () { setState(() => _dateRange = null); _loadOptions(); },
-              icon: const Icon(Icons.clear), label: const Text('Clear date range'),
-            )),
+          if (_subject != 'Physics') ...[
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: _loading ? null : _pickDateRange,
+              icon: const Icon(Icons.date_range_outlined),
+              label: Text(_dateRange == null ? 'Select Maths test date range / week' : '${_displayDate(_dateRange!.start)} – ${_displayDate(_dateRange!.end)}'),
+            ),
+            if (_dateRange != null)
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: _loading ? null : () { setState(() => _dateRange = null); _loadOptions(); },
+                icon: const Icon(Icons.clear), label: const Text('Clear date range'),
+              )),
+          ],
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
             key: ValueKey('test-code-${codes.join('|')}'),
