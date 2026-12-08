@@ -1285,7 +1285,10 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
       if (subjectId) { params.push(subjectId); conditions.push('t.subject_id = $' + params.length); }
       if (fromDate) { params.push(fromDate); conditions.push('COALESCE(t.test_date_to, t.test_date) >= $' + params.length + '::date'); }
       if (toDate) { params.push(toDate); conditions.push('COALESCE(t.test_date_from, t.test_date) <= $' + params.length + '::date'); }
-      const filtersResult = await pool.query("SELECT ARRAY(SELECT DISTINCT TRIM(class) FROM test_batch_students WHERE NULLIF(TRIM(class), '') IS NOT NULL ORDER BY 1) AS classes, ARRAY(SELECT DISTINCT TRIM(board) FROM test_batch_students WHERE NULLIF(TRIM(board), '') IS NOT NULL ORDER BY 1) AS boards");
+      // Test Batch uses the existing Regular Student master records.
+      // Only the tests/registrations are isolated; student identity, class and
+      // board continue to come from public.students.
+      const filtersResult = await pool.query("SELECT ARRAY(SELECT DISTINCT TRIM(class) FROM public.students WHERE NULLIF(TRIM(class), '') IS NOT NULL ORDER BY 1) AS classes, ARRAY(SELECT DISTINCT TRIM(board) FROM public.students WHERE NULLIF(TRIM(board), '') IS NOT NULL ORDER BY 1) AS boards");
       const testsSql = "SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, TRIM(t.class) AS class, TRIM(t.board) AS board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to, (SELECT COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER FROM " + REG_TABLE + " r WHERE UPPER(TRIM(r.test_code)) = UPPER(TRIM(t.test_code))) AS registration_count FROM " + TABLE + " t WHERE " + conditions.join(' AND ') + " ORDER BY COALESCE(t.test_date_from, t.test_date), t.test_code";
       const testsResult = await pool.query(testsSql, params);
       return res.json({ classes: filtersResult.rows[0]?.classes || [], boards: filtersResult.rows[0]?.boards || [], tests: testsResult.rows });
@@ -1313,7 +1316,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
             WHEN LOWER(TRIM(COALESCE(a.status, ''))) = 'absent' THEN 'Absent'
             ELSE 'Lapsed'
           END AS export_status
-        FROM test_batch_students s
+        FROM public.students s
         LEFT JOIN ` + REG_TABLE + ` r ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(r.test_code)) = $1
         LEFT JOIN public.test_batch_subject_test_attendance a ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(a.test_code)) = $1 AND a.attendance_date = r.test_date
         LEFT JOIN public.marks m ON UPPER(TRIM(m.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(m.test_code)) = $1
