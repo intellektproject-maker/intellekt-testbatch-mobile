@@ -159,7 +159,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
 
   bool _overlapsSelectedDateRange(Map<String, dynamic> test) {
     final selected = _testDateRange;
-    if (selected == null) return true;
+    if (_subject != 'Mathematics' || selected == null) return true;
     final testStart = _testDate(test['test_date_from']) ?? _testDate(test['test_date']);
     final testEnd = _testDate(test['test_date_to']) ?? testStart;
     if (testStart == null || testEnd == null) return false;
@@ -173,7 +173,7 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     _overlapsSelectedDateRange(test)).toList();
   List<String> get _classOptions => _availableClasses.toSet().toList()..sort();
   List<String> get _boardOptions => _availableBoards.map((v) => v.toUpperCase()).toSet().toList()..sort();
-  bool _loading = true;
+  bool _loading = false;
   bool _saving = false;
   String? _error;
   String? _message;
@@ -181,7 +181,10 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
   @override
   void initState() {
     super.initState();
-    _loadSubjects();
+    _subjects = ['Mathematics', 'Physics'];
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _promptForSubject();
+    });
   }
 
   @override
@@ -332,14 +335,29 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
     setState(() => _testDateRange = null);
   }
 
-  Future<void> _loadSubjects() async {
-    // Both subject choices are always shown, even when one currently has no
-    // posted tests. The subject-specific test list is loaded after selection.
-    if (mounted) setState(() {
-      _subjects = ['Mathematics', 'Physics'];
-      _loading = false;
-      _error = null;
-    });
+  Future<void> _promptForSubject() async {
+    if (!mounted || _loading || _saving) return;
+    final selected = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Choose subject'),
+        content: const Text('Select the subject before choosing a test code.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'Mathematics'),
+            child: const Text('Mathematics'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'Physics'),
+            child: const Text('Physics'),
+          ),
+        ],
+      ),
+    );
+    if (selected != null && mounted) {
+      await _selectSubject(selected);
+    }
   }
 
   Future<void> _selectSubject(String? subject) async {
@@ -673,11 +691,21 @@ class _EnterMarksTabState extends State<_EnterMarksTab> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Test Batch – Enter Marks', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.primary)),
             const SizedBox(height: 12),
-            const Text('Subject', style: TextStyle(fontWeight: FontWeight.w600)),
-            Wrap(spacing: 8, children: _subjects.map((subject) => Row(mainAxisSize: MainAxisSize.min, children: [
-              Radio<String>(value: subject, groupValue: _subject, onChanged: _loading ? null : _selectSubject),
-              Text(subject),
-            ])).toList()),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _subject == null ? 'Subject not selected' : 'Subject: $_subject',
+                    style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _loading || _saving ? null : _promptForSubject,
+                  icon: const Icon(Icons.swap_horiz),
+                  label: Text(_subject == null ? 'Choose subject' : 'Change'),
+                ),
+              ],
+            ),
             if (_subject != null && _classOptions.isNotEmpty) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<String>(
