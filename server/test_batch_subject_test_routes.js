@@ -1302,7 +1302,7 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
     if (!await authorizeMarkEntry(req, res)) return;
     const testCode = String(req.params.testCode || '').trim().toUpperCase();
     try {
-      const testResult = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, TRIM(t.class) AS class, TRIM(t.board) AS board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to FROM " + TABLE + " t WHERE UPPER(TRIM(t.test_code)) = $1 AND t.subject_based_flow = TRUE AND t.subject_id IN (1,2) LIMIT 1", [testCode]);
+      const testResult = await pool.query("SELECT t.test_code, t.subject_id, CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics' END AS subject_name, t.total_marks, COALESCE(t.portion, '') AS portion, TRIM(t.class) AS class, TRIM(t.board) AS board, TO_CHAR(t.test_date, 'YYYY-MM-DD') AS test_date, TO_CHAR(t.test_date_from, 'YYYY-MM-DD') AS test_date_from, TO_CHAR(t.test_date_to, 'YYYY-MM-DD') AS test_date_to FROM " + TABLE + " t WHERE UPPER(TRIM(t.test_code)) = $1 AND t.subject_based_flow = TRUE AND t.subject_id IN (1,2) LIMIT 1", [testCode]);
       if (!testResult.rows.length) return res.status(404).json({ error: 'Posted Test Batch test not found.' });
       const studentsSql = `
         SELECT s.roll_no, s.name, TRIM(s.class) AS class, TRIM(s.board) AS board,
