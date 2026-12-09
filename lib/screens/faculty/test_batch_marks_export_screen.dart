@@ -28,6 +28,12 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
 
   String _dateString(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   String _displayDate(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+  String _displayDateValue(dynamic value) {
+    final raw = value?.toString().trim() ?? '';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw.isEmpty ? '-' : raw;
+    return _displayDate(parsed);
+  }
   String _value(dynamic v, {String fallback = '-'}) {
     final s = v?.toString().trim() ?? '';
     return s.isEmpty || s.toLowerCase() == 'null' ? fallback : s;
@@ -280,7 +286,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             Text('Subject: ${_value(test['subject_name'])}'),
             Text('Class: ${_value(test['class'])}'),
             Text('Board: ${_value(test['board'])}'),
-            Text('Test Date: ${_value(test['test_date'])}'),
+            Text('Test Date: ${_displayDateValue(test['test_date'])}'),
             Text('Maximum Marks: ${_value(test['total_marks'])}'),
             Text('Portion: ${_value(test['portion'], fallback: '-')}'),
           ]),
