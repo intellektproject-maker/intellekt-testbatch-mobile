@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/constants/colors.dart';
-import '../../widgets/academic_year_range_filter.dart';
 import '../../widgets/marks_entry_input_formatter.dart';
 import 'test_batch_subject_test_screen.dart';
 import 'test_batch_marks_export_screen.dart';
@@ -892,8 +891,7 @@ class _AttendanceTab extends StatefulWidget {
 class _AttendanceTabState extends State<_AttendanceTab> {
   DateTime _date = DateTime.now();
   List<Map<String, dynamic>> _students = [];
-  String _academicYearFrom = '', _academicYearTo = '';
-  List<Map<String, dynamic>> get _visibleStudents => filterStudentsByAcademicYear(_students, fromYear: _academicYearFrom, toYear: _academicYearTo);
+  List<Map<String, dynamic>> get _visibleStudents => _students;
   final Map<String, String?> _status = {};
   final Map<String, Map<String, dynamic>> _approvedAttendanceEdits = {};
   final Map<String, Map<String, dynamic>> _pendingAttendanceEdits = {};
@@ -1013,7 +1011,7 @@ class _AttendanceTabState extends State<_AttendanceTab> {
   }
 
   Future<void> _save() async {
-    if (_visibleStudents.isEmpty) { setState(() => _error = 'No registered Test Batch students found for this writing date and academic year.'); return; }
+    if (_visibleStudents.isEmpty) { setState(() => _error = 'No registered Test Batch students found for this writing date.'); return; }
     setState(() { _saving = true; _error = null; _message = null; });
     try {
       final unmarked = _visibleStudents.where((s) =>
@@ -1060,13 +1058,6 @@ class _AttendanceTabState extends State<_AttendanceTab> {
     if (_error != null) _notice(_error!, true),
     if (_message != null) _notice(_message!, false),
     if (_loading) const Center(child: Padding(padding: EdgeInsets.all(18), child: CircularProgressIndicator())),
-    if (_students.isNotEmpty) AcademicYearRangeFilter(
-      students: _students,
-      fromYear: _academicYearFrom,
-      toYear: _academicYearTo,
-      onFromChanged: (value) => setState(() => _academicYearFrom = value ?? ''),
-      onToChanged: (value) => setState(() => _academicYearTo = value ?? ''),
-    ),
     if (!_loading && _visibleStudents.isEmpty) const Card(child: ListTile(title: Text('Load students registered for a test on this date.'))),
     ..._visibleStudents.map((s) {
       final roll = (s['roll_no'] ?? '').toString();
