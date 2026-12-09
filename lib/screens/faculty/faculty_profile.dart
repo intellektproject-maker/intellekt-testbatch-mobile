@@ -524,21 +524,6 @@ class _FacultyProfileState extends State<FacultyProfile> {
                 ],
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.checklist_outlined, color: AppColors.primary),
-              title: const Text('Task Management'),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => FacultyTasksScreen(
-                      facultyId: _id,
-                      facultyOnly: !_isAdmin,
-                    ),
-                  ),
-                );
-              },
-            ),
             if (_isAdmin)
               ListTile(
                 leading: const Icon(Icons.rule_outlined, color: AppColors.primary),
