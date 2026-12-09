@@ -252,16 +252,14 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     final rows = <TableRow>[
       TableRow(children: [
         _cell('S. No.', header: true), _cell('Student Name', header: true),
-        _cell('Roll Number', header: true), _cell('Marks', header: true),
-        _cell('Maximum', header: true), _cell('Status', header: true),
+        _cell('Marks', header: true), _cell('Status', header: true),
       ]),
     ];
     for (var i = 0; i < _students.length; i++) {
       final s = _students[i], status = _value(s['export_status'], fallback: 'Lapsed');
       rows.add(TableRow(children: [
-        _cell('${i + 1}'), _cell(_value(s['name'])), _cell(_value(s['roll_no'])),
+        _cell('${i + 1}'), _cell(_value(s['name'])),
         _cell(_value(s['marks_obtained'])),
-        _cell(_value(s['recorded_total_marks'], fallback: _value(test['total_marks']))),
         _cell(status, color: _statusColor(status)),
       ]));
     }
@@ -288,8 +286,8 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
           ]),
           const SizedBox(height: 18),
           Table(columnWidths: const {
-            0: FixedColumnWidth(65), 1: FlexColumnWidth(2.4), 2: FlexColumnWidth(1.5),
-            3: FlexColumnWidth(1), 4: FlexColumnWidth(1), 5: FlexColumnWidth(1.4),
+            0: FixedColumnWidth(65), 1: FlexColumnWidth(3.2),
+            2: FlexColumnWidth(1), 3: FlexColumnWidth(1.4),
           }, children: rows),
           const SizedBox(height: 16),
           Text('Total students: ${_students.length}     Present: $present     Absent: $absent     Lapsed: $lapsed     Not Registered: $notRegistered',
