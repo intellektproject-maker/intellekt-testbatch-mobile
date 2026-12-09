@@ -265,7 +265,6 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     }
     final present = _students.where((s) => _value(s['export_status']) == 'Present').length;
     final absent = _students.where((s) => _value(s['export_status']) == 'Absent').length;
-    final lapsed = _students.where((s) => _value(s['export_status']) == 'Lapsed').length;
     final notRegistered = _students.where((s) => _value(s['export_status']) == 'Not Registered').length;
     return RepaintBoundary(
       key: _reportKey,
@@ -283,6 +282,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             Text('Board: ${_value(test['board'])}'),
             Text('Test Date: ${_value(test['test_date'])}'),
             Text('Maximum Marks: ${_value(test['total_marks'])}'),
+            Text('Portion: ${_value(test['portion'], fallback: '-')}'),
           ]),
           const SizedBox(height: 18),
           Table(columnWidths: const {
@@ -290,7 +290,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
             2: FlexColumnWidth(0.8), 3: FlexColumnWidth(1.1),
           }, children: rows),
           const SizedBox(height: 16),
-          Text('Total students: ${_students.length}     Present: $present     Absent: $absent     Lapsed: $lapsed     Not Registered: $notRegistered',
+          Text('Total students: ${_students.length}     Present: $present     Absent: $absent     Not Registered: $notRegistered',
             style: const TextStyle(color: Color(0xFF000351), fontWeight: FontWeight.w800, fontSize: 11)),
         ]),
       ),
