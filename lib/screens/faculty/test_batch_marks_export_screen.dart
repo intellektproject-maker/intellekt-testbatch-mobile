@@ -187,7 +187,7 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Filter marks report', style: TextStyle(color: AppColors.primary, fontSize: 17, fontWeight: FontWeight.w800)),
+          const Text('Filter marks report', style: TextStyle(color: AppColors.primary, fontSize: 14, fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
           _filterDropdown('Class', _className, _classes, _changeClass),
           const SizedBox(height: 10),
@@ -235,14 +235,14 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
   }
 
   Widget _cell(String text, {bool header = false, Color? color}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 9),
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
     decoration: BoxDecoration(
       color: header ? const Color(0xFF000351) : Colors.white,
       border: Border.all(color: const Color(0xFFD5D8E5), width: 0.6),
     ),
     child: Text(text, style: TextStyle(
       color: header ? Colors.white : (color ?? const Color(0xFF20233A)),
-      fontSize: header ? 11 : 10,
+      fontSize: header ? 10 : 9,
       fontWeight: header ? FontWeight.w800 : FontWeight.w500,
     )),
   );
@@ -270,9 +270,9 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
     return RepaintBoundary(
       key: _reportKey,
       child: Container(
-        width: 1050, padding: const EdgeInsets.all(24), color: Colors.white,
+        width: 780, padding: const EdgeInsets.all(16), color: Colors.white,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('INTELLEKT ACADEMY', style: TextStyle(color: Color(0xFF000351), fontSize: 25, fontWeight: FontWeight.w900)),
+          const Text('INTELLEKT ACADEMY', style: TextStyle(color: Color(0xFF000351), fontSize: 21, fontWeight: FontWeight.w900)),
           const SizedBox(height: 4),
           const Text('TEST BATCH – MARKS REPORT', style: TextStyle(color: Color(0xFF20233A), fontSize: 17, fontWeight: FontWeight.w800)),
           const SizedBox(height: 14),
@@ -286,12 +286,12 @@ class _TestBatchMarksExportScreenState extends State<TestBatchMarksExportScreen>
           ]),
           const SizedBox(height: 18),
           Table(columnWidths: const {
-            0: FixedColumnWidth(65), 1: FlexColumnWidth(3.2),
-            2: FlexColumnWidth(1), 3: FlexColumnWidth(1.4),
+            0: FixedColumnWidth(42), 1: FlexColumnWidth(2.2),
+            2: FlexColumnWidth(0.8), 3: FlexColumnWidth(1.1),
           }, children: rows),
           const SizedBox(height: 16),
           Text('Total students: ${_students.length}     Present: $present     Absent: $absent     Lapsed: $lapsed     Not Registered: $notRegistered',
-            style: const TextStyle(color: Color(0xFF000351), fontWeight: FontWeight.w800, fontSize: 13)),
+            style: const TextStyle(color: Color(0xFF000351), fontWeight: FontWeight.w800, fontSize: 11)),
         ]),
       ),
     );
