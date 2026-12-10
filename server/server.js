@@ -475,7 +475,7 @@ app.get('/test-batch/student/:rollNo', async (req, res) => {
     const marksResult = await pool.query(
       `SELECT m.test_code, m.marks_obtained, m.comments,
               COALESCE(m.total_marks, t.total_marks) AS total_marks,
-              t.test_date, t.subject_id,
+              t.portion, t.test_date, t.subject_id,
               CASE t.subject_id WHEN 1 THEN 'Mathematics'
                    WHEN 2 THEN 'Physics' ELSE COALESCE(m.subject_name, 'Test') END AS subject_name
        FROM public.marks m
