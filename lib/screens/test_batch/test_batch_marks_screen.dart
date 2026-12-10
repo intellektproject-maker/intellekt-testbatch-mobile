@@ -29,8 +29,6 @@ class TestBatchMarksScreen extends StatelessWidget {
     return subjectMarks;
   }
 
-  double _number(dynamic value) => double.tryParse(value?.toString() ?? '') ?? 0;
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<TestBatchProvider>();
@@ -75,7 +73,6 @@ class TestBatchMarksScreen extends StatelessWidget {
     );
   }
 
-  String _display(double value) => value % 1 == 0 ? value.toInt().toString() : value.toStringAsFixed(2);
 }
 
 class _SubjectCard extends StatelessWidget {
@@ -191,24 +188,8 @@ class _SubjectMarksScreen extends StatelessWidget {
     required this.marks,
   });
 
-  double _number(dynamic value) =>
-      double.tryParse(value?.toString() ?? '') ?? 0;
-
-  String _display(double value) =>
-      value % 1 == 0 ? value.toInt().toString() : value.toStringAsFixed(2);
-
   @override
   Widget build(BuildContext context) {
-    final obtained = marks.fold<double>(
-      0,
-      (sum, item) => sum + _number(item['marks_obtained']),
-    );
-    final maximum = marks.fold<double>(
-      0,
-      (sum, item) => sum + _number(item['total_marks']),
-    );
-    final percentage = maximum > 0 ? obtained / maximum * 100 : 0.0;
-
     return Scaffold(
       backgroundColor: const Color(0xFFECECEF),
       appBar: AppBar(
