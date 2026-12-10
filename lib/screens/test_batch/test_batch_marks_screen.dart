@@ -35,10 +35,6 @@ class TestBatchMarksScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = context.watch<TestBatchProvider>();
     final marks = provider.marks;
-    final totalObtained = marks.fold<double>(0, (sum, item) => sum + _number(item['marks_obtained']));
-    final totalMaximum = marks.fold<double>(0, (sum, item) => sum + _number(item['total_marks']));
-    final percentage = totalMaximum > 0 ? (totalObtained / totalMaximum) * 100 : 0.0;
-
     return Scaffold(
       backgroundColor: const Color(0xFFECECEF),
       appBar: AppBar(backgroundColor: AppColors.primary, foregroundColor: Colors.white, title: const Text('Marks')),
@@ -109,8 +105,6 @@ class _SubjectCard extends StatelessWidget {
       0,
       (sum, item) => sum + _number(item['total_marks']),
     );
-    final percentage = maximum > 0 ? obtained / maximum * 100 : 0.0;
-
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(18),
@@ -165,12 +159,7 @@ class _SubjectCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 5),
                         child: Text(
-                          _display(obtained) +
-                              ' / ' +
-                              _display(maximum) +
-                              '  •  ' +
-                              percentage.toStringAsFixed(1) +
-                              '%',
+                          _display(obtained) + ' / ' + _display(maximum),
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             color: AppColors.primary,
@@ -230,11 +219,6 @@ class _SubjectMarksScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          _SummaryCard(
-            title: 'Percentage',
-            value: percentage.toStringAsFixed(1) + '%',
-          ),
-          const SizedBox(height: 22),
           const SizedBox(height: 8),
           if (marks.isEmpty)
             const _EmptyCard(message: 'No marks are available yet.')
@@ -244,25 +228,6 @@ class _SubjectMarksScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-class _SummaryCard extends StatelessWidget {
-  final String title;
-  final String value;
-  const _SummaryCard({required this.title, required this.value});
-
-  @override
-  Widget build(BuildContext context) => Card(
-    elevation: 2,
-    child: Padding(
-      padding: const EdgeInsets.all(17),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: const TextStyle(color: Color(0xFF6B7280))),
-        const SizedBox(height: 7),
-        Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppColors.primary)),
-      ]),
-    ),
-  );
 }
 
 class _MarkCard extends StatelessWidget {
@@ -281,11 +246,6 @@ class _MarkCard extends StatelessWidget {
     final code = mark['test_code']?.toString() ?? '-';
     final hasInternal = mark['internal_marks'] != null;
     final hasExternal = mark['external_marks'] != null;
-    final updater = (mark['updated_by_name'] ?? mark['entered_by_name'] ?? '-').toString();
-    final changedAt = DateTime.tryParse((mark['updated_at'] ?? mark['entered_at'] ?? mark['created_at'] ?? '').toString())?.toLocal();
-    final changedAtText = changedAt == null ? '-' : changedAt.toString().split('.').first;
-    const auditStyle = TextStyle(color: Color(0xFF6B7280), fontSize: 12);
-
     return Card(
       elevation: 2,
       margin: const EdgeInsets.only(bottom: 12),
@@ -308,16 +268,14 @@ class _MarkCard extends StatelessWidget {
               ),
             ],
           ),
-          if (mark['portion']?.toString().trim().isNotEmpty == true) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Portion: ' + mark['portion'].toString(),
-              style: const TextStyle(
-                color: Color(0xFF4B5563),
-                fontWeight: FontWeight.w600,
-              ),
+          const SizedBox(height: 6),
+          Text(
+            'Portion: ' + ((mark['portion']?.toString().trim().isNotEmpty == true) ? mark['portion'].toString() : '-'),
+            style: const TextStyle(
+              color: Color(0xFF4B5563),
+              fontWeight: FontWeight.w600,
             ),
-          ],
+          ),
           const SizedBox(height: 12),
           Text('${_display(mark['marks_obtained'])} / ${_display(mark['total_marks'])}', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
           if (hasInternal || hasExternal) ...[
@@ -325,9 +283,6 @@ class _MarkCard extends StatelessWidget {
             if (hasInternal) _DetailRow('Internal', _display(mark['internal_marks'])),
             if (hasExternal) _DetailRow('External', _display(mark['external_marks'])),
           ],
-          const SizedBox(height: 8),
-          Text('Entered/Updated By: $updater', style: auditStyle),
-          Text('Date/Time: $changedAtText', style: auditStyle),
           if (mark['comments']?.toString().trim().isNotEmpty == true) ...[
             const SizedBox(height: 8),
             Text(mark['comments'].toString(), style: const TextStyle(color: Color(0xFF6B7280))),
