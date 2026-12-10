@@ -120,20 +120,6 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                       const SizedBox(height: 16),
                       LayoutBuilder(
                         builder: (context, constraints) {
-                          double marksPercentage() {
-                            double number(dynamic value) =>
-                                double.tryParse(value?.toString() ?? '') ?? 0;
-                            final obtained = provider.marks.fold<double>(
-                              0,
-                              (sum, mark) => sum + number(mark['marks_obtained']),
-                            );
-                            final maximum = provider.marks.fold<double>(
-                              0,
-                              (sum, mark) => sum + number(mark['total_marks']),
-                            );
-                            return maximum > 0 ? obtained / maximum * 100 : 0;
-                          }
-
                           final tileWidth = (constraints.maxWidth - 12) / 2;
                           return Wrap(
                             spacing: 12,
@@ -153,7 +139,7 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                                 width: tileWidth,
                                 child: _AcademicSummaryLauncher(
                                   title: 'Marks',
-                                  value: '${marksPercentage().toStringAsFixed(1)}%',
+                                  value: '${provider.marks.length} record${provider.marks.length == 1 ? '' : 's'}',
                                   icon: Icons.assessment_outlined,
                                   route: AppRoutes.testBatchMarks,
                                 ),
