@@ -165,7 +165,8 @@ async function sendToFaculty(
           sound: 'default',
           defaultSound: true,
           defaultVibrateTimings: true,
-          visibility: 'public'
+          visibility: 'public',
+          sticky: true
         }
       }
     };
