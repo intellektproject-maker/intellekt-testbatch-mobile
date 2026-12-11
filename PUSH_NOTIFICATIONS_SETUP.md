@@ -54,6 +54,7 @@ The backend creates the Test Batch student device-token table automatically. Fac
 ## 4. Test Batch notification behaviour
 
 - A student with a registered test tomorrow receives a push reminder at **9:00 AM India time** today.
+- A student registered for a test scheduled today receives a second, same-day push reminder at **9:00 AM India time**.
 - All faculty members, plus admins **IG001 and IG002**, receive a push reminder at **9:00 AM India time** on the day registered students are writing a test.
 - When faculty saves attendance, each affected student receives an immediate Present/Absent notification.
 - When marks are first entered or updated, each affected student receives an immediate marks notification.
@@ -62,7 +63,7 @@ The backend creates the Test Batch student device-token table automatically. Fac
 
 The scheduled reminder worker uses the `Asia/Kolkata` time zone by default. You can override it in the Test Batch Railway service with `TEST_BATCH_NOTIFICATION_TIMEZONE`. It runs independently of the legacy notification worker and does not query legacy fees, enquiry, or notification-event tables.
 
-Notifications appear in the Android notification shade when the app is in the background. When the app is open, the app displays a local notification.
+Notifications appear in the Android notification shade when the app is in the background. When the app is open, the app displays a local notification. Push notifications are configured to remain in the notification shade until the user dismisses them; Android may still hide the brief heads-up banner automatically after a few seconds.
 
 ## 5. Verify the Test Batch backend
 
