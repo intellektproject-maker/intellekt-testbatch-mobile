@@ -116,6 +116,133 @@ function createTestBatchReminderWorker({
     console.log('[Test Batch Reminder] Tomorrow reminders processed: ' + result.rows.length + ' registrations; ' + delivered + ' sent');
   }
 
+  async function sendStudentTestDayReminder(notificationDate, today) {
+    const result = await pool.query(`
+      SELECT DISTINCT UPPER(TRIM(r.roll_no)) AS roll_no,
+             UPPER(TRIM(t.test_code)) AS test_code,
+             CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics'
+                  ELSE 'your' END AS subject_name
+      FROM public.test_batch_subject_test_registrations r
+      JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+      WHERE r.test_date = $1::date
+        AND t.subject_based_flow = TRUE
+        AND UPPER(TRIM(r.roll_no)) ~ '^IA[0-9]+
+    const tests = await pool.query(`
+      SELECT DISTINCT UPPER(TRIM(r.test_code)) AS test_code,
+             CASE t.subject_id WHEN 1 THEN 'Mathematics' WHEN 2 THEN 'Physics'
+                  ELSE 'Subject test' END AS subject_name,
+             t.class, t.board, COUNT(DISTINCT UPPER(TRIM(r.roll_no)))::INTEGER AS student_count
+      FROM public.test_batch_subject_test_registrations r
+      JOIN public.tests t ON UPPER(TRIM(t.test_code)) = UPPER(TRIM(r.test_code))
+      WHERE r.test_date = $1::date AND t.subject_based_flow = TRUE
+      GROUP BY UPPER(TRIM(r.test_code)), t.subject_id, t.class, t.board
+      ORDER BY UPPER(TRIM(r.test_code))
+    `, [today]);
+
+    const facultyResult = await pool.query(`
+      SELECT DISTINCT UPPER(TRIM(faculty_id)) AS faculty_id
+      FROM public.faculty
+      WHERE faculty_id IS NOT NULL AND TRIM(faculty_id) <> ''
+    `);
+    const recipients = [...new Set([
+      'IG001', 'IG002',
+      ...facultyResult.rows.map(row => String(row.faculty_id || '').trim().toUpperCase()).filter(Boolean)
+    ])];
+
+    let delivered = 0;
+    for (const test of tests.rows) {
+      const testCode = String(test.test_code || '').trim().toUpperCase();
+      const message = test.subject_name + ' test ' + testCode + ' is scheduled today for Class ' +
+        test.class + ' (' + test.board + '). Registered students: ' + Number(test.student_count || 0) + '.';
+      for (const facultyId of recipients) {
+        if (!(await claimDispatch(notificationDate, 'faculty_test_today', facultyId, testCode))) continue;
+        try {
+          await createFacultyNotification(pool, {
+            facultyId,
+            moduleName: 'test-batch-test-reminder',
+            title: 'Test Scheduled Today',
+            message,
+            data: { module_name: 'test-batch-test-reminder', notification_type: 'faculty_test_today', test_code: testCode, test_date: today, class: test.class, board: test.board }
+          });
+          await finishDispatch(notificationDate, 'faculty_test_today', facultyId, testCode);
+          delivered++;
+        } catch (error) {
+          await finishDispatch(notificationDate, 'faculty_test_today', facultyId, testCode, error);
+          console.error('[Test Batch Reminder] Faculty reminder failed for ' + facultyId + '/' + testCode, error);
+        }
+      }
+    }
+    console.log('[Test Batch Reminder] Test-day faculty reminders processed: ' + tests.rows.length + ' tests; ' + delivered + ' recipient notifications sent');
+  }
+
+  async function tick(now = new Date()) {
+    if (running || stopped) return;
+    const local = getLocalParts(now);
+    if (local.hour !== '09' || Number(local.minute) > 4) return;
+    const minuteKey = local.year + '-' + local.month + '-' + local.day + 'T' + local.hour + ':' + local.minute;
+    if (lastProcessedMinute === minuteKey) return;
+    running = true;
+    lastProcessedMinute = minuteKey;
+    const today = local.year + '-' + local.month + '-' + local.day;
+    try {
+      await ensureDispatchTable();
+      await sendStudentReminder(today, addDays(today, 1));
+      await sendStudentTestDayReminder(today, today);
+      await sendFacultyTestDayReminder(today, today);
+    } catch (error) {
+      console.error('[Test Batch Reminder] Scheduled notification cycle failed:', error);
+      // Permit a retry during this minute if initialization/querying failed.
+      lastProcessedMinute = '';
+    } finally {
+      running = false;
+    }
+  }
+
+  function start() {
+    if (timer) return;
+    stopped = false;
+    console.log('[Test Batch Reminder] Worker started; daily delivery window 09:00-09:04 ' + TIME_ZONE);
+    void tick();
+    timer = setInterval(() => void tick(), intervalMs);
+    if (timer.unref) timer.unref();
+  }
+
+  function stop() {
+    stopped = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+
+  return { start, stop, tick };
+}
+
+module.exports = { createTestBatchReminderWorker };
+
+      ORDER BY UPPER(TRIM(r.roll_no)), UPPER(TRIM(t.test_code))
+    `, [today]);
+
+    let delivered = 0;
+    for (const row of result.rows) {
+      const rollNo = String(row.roll_no || '').trim().toUpperCase();
+      const testCode = String(row.test_code || '').trim().toUpperCase();
+      if (!rollNo || !testCode || !(await claimDispatch(notificationDate, 'student_test_today', rollNo, testCode))) continue;
+      try {
+        await sendPushToStudent(
+          rollNo,
+          'Your Test Is Today',
+          'Your ' + row.subject_name + ' test (' + testCode + ') is scheduled for today. Please be ready for your test.',
+          { module_name: 'test-batch-test-reminder', notification_type: 'student_test_today', reminder_type: 'student_test_today', roll_no: rollNo, test_code: testCode, test_date: today }
+        );
+        await finishDispatch(notificationDate, 'student_test_today', rollNo, testCode);
+        delivered++;
+      } catch (error) {
+        await finishDispatch(notificationDate, 'student_test_today', rollNo, testCode, error);
+        console.error('[Test Batch Reminder] Student test-day reminder failed for ' + rollNo + '/' + testCode, error);
+      }
+    }
+    console.log('[Test Batch Reminder] Student test-day reminders processed: ' + result.rows.length + ' registrations; ' + delivered + ' sent');
+  }
+
   async function sendFacultyTestDayReminder(notificationDate, today) {
     const tests = await pool.query(`
       SELECT DISTINCT UPPER(TRIM(r.test_code)) AS test_code,
