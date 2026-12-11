@@ -473,6 +473,7 @@ class PushNotificationService {
           channelDescription: 'Test, attendance, marks and student updates',
           importance: Importance.max,
           priority: Priority.high,
+          autoCancel: false,
           icon: '@mipmap/ic_launcher',
         ),
       ),
