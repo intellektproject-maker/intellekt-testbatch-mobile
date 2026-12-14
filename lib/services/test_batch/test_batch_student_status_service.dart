@@ -129,20 +129,39 @@ class TestBatchStudentStatusService {
     final registrations = _list(data['registrations']);
     final normalizedBoard = _normalizeBoard(board);
 
+    // Prefer the explicit class and board columns returned by the API.
+    // Subject-test codes are not guaranteed to follow the legacy S12/C12/I12
+    // pattern (for example, custom codes such as "TESTING P2").
+    String classForTest(Map<String, dynamic> test) {
+      final explicitClass = test['class']?.toString().trim() ?? '';
+      return explicitClass.isNotEmpty
+          ? explicitClass
+          : _testClass(test['test_code']?.toString() ?? '');
+    }
+
+    String boardForTest(Map<String, dynamic> test) {
+      final explicitBoard = _normalizeBoard(test['board']);
+      return explicitBoard.isNotEmpty
+          ? explicitBoard
+          : _testBoard(test['test_code']?.toString() ?? '');
+    }
+
     final classes = tests
-        .map((e) => _testClass(e['test_code']?.toString() ?? ''))
+        .map(classForTest)
         .where((e) => e.isNotEmpty)
         .toSet()
         .toList()
       ..sort();
     final boards = tests
-        .map((e) => _testBoard(e['test_code']?.toString() ?? ''))
+        .map(boardForTest)
         .where((e) => e.isNotEmpty)
         .map((e) => e == 'stateboard'
             ? 'State Board'
             : e == 'cbse'
                 ? 'CBSE'
-                : 'ISC')
+                : e == 'isc'
+                    ? 'ISC'
+                    : e)
         .toSet()
         .toList()
       ..sort();
@@ -151,8 +170,8 @@ class TestBatchStudentStatusService {
     for (final test in tests) {
       final code = test['test_code']?.toString().trim() ?? '';
       if (code.isEmpty) continue;
-      final parsedClass = _testClass(code);
-      final parsedBoard = _testBoard(code);
+      final parsedClass = classForTest(test);
+      final parsedBoard = boardForTest(test);
       if (className != null && className.isNotEmpty &&
           parsedClass != className.trim()) continue;
       if (normalizedBoard.isNotEmpty && parsedBoard != normalizedBoard) continue;
