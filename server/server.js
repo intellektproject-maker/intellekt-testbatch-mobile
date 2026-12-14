@@ -5031,7 +5031,7 @@ async function sendPushToStudent(rollNo, title, body, data = {}) {
 					defaultSound: true,
 					defaultVibrateTimings: true,
 					visibility: 'public',
-					sticky: true
+					sticky: false
 				}
 			}
 		});
