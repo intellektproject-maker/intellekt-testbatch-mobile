@@ -473,7 +473,8 @@ class PushNotificationService {
           channelDescription: 'Test, attendance, marks and student updates',
           importance: Importance.max,
           priority: Priority.high,
-          autoCancel: false,
+          autoCancel: true,
+          ongoing: false,
           icon: '@mipmap/ic_launcher',
         ),
       ),
@@ -493,6 +494,11 @@ class PushNotificationService {
   }
 
   void _handleLocalNotificationTap(NotificationResponse response) {
+    // Dismiss the tray item only after the user taps it.
+    final notificationId = response.id;
+    if (notificationId != null) {
+      _localNotifications.cancel(notificationId);
+    }
     final payload = response.payload;
     _notificationLaunchReceived = true;
     if (payload == null || payload.isEmpty) return;
