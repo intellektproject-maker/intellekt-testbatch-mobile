@@ -129,8 +129,6 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                                 width: tileWidth,
                                 child: _AcademicSummaryLauncher(
                                   title: 'Attendance',
-                                  value:
-                                      '${provider.attendancePercentage.toStringAsFixed(1)}%',
                                   icon: Icons.assignment_turned_in_outlined,
                                   route: AppRoutes.testBatchAttendance,
                                 ),
@@ -139,7 +137,6 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
                                 width: tileWidth,
                                 child: _AcademicSummaryLauncher(
                                   title: 'Marks',
-                                  value: '${provider.marks.length} record${provider.marks.length == 1 ? '' : 's'}',
                                   icon: Icons.assessment_outlined,
                                   route: AppRoutes.testBatchMarks,
                                 ),
@@ -157,13 +154,11 @@ class _TestBatchDashboardState extends State<TestBatchDashboard> {
 
 class _AcademicSummaryLauncher extends StatelessWidget {
   final String title;
-  final String value;
   final IconData icon;
   final String route;
 
   const _AcademicSummaryLauncher({
     required this.title,
-    required this.value,
     required this.icon,
     required this.route,
   });
@@ -188,15 +183,6 @@ class _AcademicSummaryLauncher extends StatelessWidget {
               Icon(icon, color: AppColors.primary),
               const SizedBox(height: 10),
               Text(title, style: const TextStyle(color: Color(0xFF6B7280))),
-              const SizedBox(height: 4),
-              Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.primary,
-                ),
-              ),
             ],
           ),
         ),
