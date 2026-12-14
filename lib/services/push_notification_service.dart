@@ -815,6 +815,9 @@ class PushNotificationService {
 
     _pendingNotificationData = null;
     debugPrint('[PushTap] navigating to $destination');
-    router.go(destination);
+    // Push notification destinations onto the current navigation stack.
+    // router.go() replaces the stack, which removes the role dashboard and
+    // leaves feature pages without a working Back destination.
+    router.push(destination);
   }
 }
