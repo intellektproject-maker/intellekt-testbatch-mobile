@@ -1320,9 +1320,16 @@ function registerTestBatchSubjectTestRoutes(app, pool, notificationServices = {}
         LEFT JOIN ` + REG_TABLE + ` r ON UPPER(TRIM(r.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(r.test_code)) = $1
         LEFT JOIN public.test_batch_subject_test_attendance a ON UPPER(TRIM(a.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(a.test_code)) = $1 AND a.attendance_date = r.test_date
         LEFT JOIN public.marks m ON UPPER(TRIM(m.roll_no)) = UPPER(TRIM(s.roll_no)) AND UPPER(TRIM(m.test_code)) = $1
-        WHERE UPPER(TRIM(COALESCE(s.class, ''))) = UPPER(TRIM($2)) AND UPPER(TRIM(COALESCE(s.board, ''))) = UPPER(TRIM($3))
+        WHERE UPPER(TRIM(COALESCE(s.class, ''))) = UPPER(TRIM($2))
+          AND UPPER(TRIM(COALESCE(s.board, ''))) = UPPER(TRIM($3))
+          AND EXISTS (
+            SELECT 1
+            FROM public.student_subjects ss
+            WHERE UPPER(TRIM(ss.roll_no)) = UPPER(TRIM(s.roll_no))
+              AND ss.subject_id = $4
+          )
         ORDER BY UPPER(TRIM(s.roll_no))`;
-      const studentsResult = await pool.query(studentsSql, [testCode, testResult.rows[0].class, testResult.rows[0].board]);
+      const studentsResult = await pool.query(studentsSql, [testCode, testResult.rows[0].class, testResult.rows[0].board, Number(testResult.rows[0].subject_id)]);
       return res.json({ test: testResult.rows[0], students: studentsResult.rows });
     } catch (error) {
       console.error('GET Test Batch marks JPG export data error:', error);
