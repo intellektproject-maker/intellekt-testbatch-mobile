@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "721182596871",
-    "project_id": "intellekt-58d37",
-    "storage_bucket": "intellekt-58d37.firebasestorage.app"
+    "project_number": "212625955799",
+    "project_id": "intellekt-test-batch",
+    "storage_bucket": "intellekt-test-batch.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:721182596871:android:b26600f939fabe9e5f2fa2",
+        "mobilesdk_app_id": "1:212625955799:android:55e9a79a287c74adeb0992",
         "android_client_info": {
           "package_name": "com.example.intellekt_mobile"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDKk17npW5hhPGVbivg_WF49AbJL0HkZYA"
+          "current_key": "AIzaSyAXbbnfHligybXRRRcnozNZohpEpixjN2w"
         }
       ],
       "services": {
@@ -26,15 +26,15 @@
     },
     {
       "client_info": {
-        "mobilesdk_app_id": "1:721182596871:android:2900e4a43f4377c35f2fa2",
+        "mobilesdk_app_id": "1:212625955799:android:4e342c69852073f8eb0992",
         "android_client_info": {
-          "package_name": "com.intellekt.dashboard"
+          "package_name": "com.intellekt.rally"
         }
       },
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyDKk17npW5hhPGVbivg_WF49AbJL0HkZYA"
+          "current_key": "AIzaSyAXbbnfHligybXRRRcnozNZohpEpixjN2w"
         }
       ],
       "services": {
