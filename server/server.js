@@ -369,47 +369,61 @@ app.post('/mobile/push/send', async (req, res) => {
    RESET PASSWORD
 ========================================================= */
 app.put('/reset-password', async (req, res) => {
-	const { id, role, newPassword } = req.body;
+	const { id, role, newPassword } = req.body || {};
+	const userId = String(id || '').toUpperCase().trim();
+	const normalizedRole = String(role || '').toLowerCase().trim();
+
+	if (!userId || !['student', 'faculty', 'admin'].includes(normalizedRole) ||
+		!newPassword || String(newPassword).length < 6) {
+		return res.status(400).json({
+			error: 'Valid user ID, role and a password of at least 6 characters are required'
+		});
+	}
 
 	try {
-		if (!id || !role || !newPassword) {
-			return res.status(400).json({
-				error: 'Missing required fields'
-			});
-		}
+		let result;
 
-		if (role === 'student') {
-			await pool.query(
-				`
-				UPDATE students
-				SET
-					password = $1,
-					must_reset_password = false
-				WHERE roll_no = $2
-				`,
-				[ newPassword, id ]
-			);
+		if (normalizedRole === 'student') {
+			if (userId.startsWith('IAT')) {
+				// Test Batch students store their password in test_batch_students.password.
+				result = await pool.query(
+					`UPDATE public.test_batch_students
+						 SET password = $1, must_reset_password = false
+						 WHERE UPPER(TRIM(roll_no)) = $2
+						 RETURNING roll_no`,
+					[String(newPassword), userId]
+				);
+			} else {
+				// Regular student login reads public.students.password_hash.
+				result = await pool.query(
+					`UPDATE public.students
+						 SET password_hash = $1, must_reset_password = false
+						 WHERE UPPER(TRIM(roll_no)) = $2
+						 RETURNING roll_no`,
+					[String(newPassword), userId]
+				);
+			}
 		} else {
-			await pool.query(
-				`
-				UPDATE faculty
-				SET
-					password = $1,
-					must_reset_password = false
-				WHERE faculty_id = $2
-				`,
-				[ newPassword, id ]
+			result = await pool.query(
+				`UPDATE public.faculty
+					 SET password = $1, must_reset_password = false
+					 WHERE UPPER(TRIM(faculty_id)) = $2
+					 RETURNING faculty_id`,
+				[String(newPassword), userId]
 			);
 		}
 
-		res.json({
+		if (result.rowCount === 0) {
+			return res.status(404).json({ error: 'User not found' });
+		}
+
+		return res.json({
 			success: true,
 			message: 'Password updated successfully'
 		});
 	} catch (err) {
 		console.error('RESET PASSWORD ERROR:', err);
-
-		res.status(500).json({
+		return res.status(500).json({
 			error: 'Failed to reset password'
 		});
 	}
